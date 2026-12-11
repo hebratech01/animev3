@@ -18,6 +18,26 @@ function QuoteDetails({quote}:{quote:Quote}){
  <p className="font-semibold text-right">Proposed total: {money(quote.lines.reduce((s,l)=>s+l.amount_minor,0))}</p>
  </div>;
 }
+function QuoteComparison({before,after}:{before:Quote;after:Quote}){
+ const changes:{label:string;before:string;after:string}[]=[];
+ const add=(label:string,a:string,b:string)=>{if(a!==b)changes.push({label,before:a,after:b});};
+ add("Compensation method",before.method==="fixed_fee"?"Fixed fee":"Per accepted episode",after.method==="fixed_fee"?"Fixed fee":"Per accepted episode");
+ add("Validity",localDateTime(before.valid_until),localDateTime(after.valid_until));
+ add("Payment terms",before.payment_terms,after.payment_terms);
+ const identity=(l:Quote["lines"][number])=>JSON.stringify([l.work,l.season,l.episode,l.version].map(v=>v.trim().toLowerCase()));
+ const label=(l:Quote["lines"][number])=>[l.work,l.season,l.episode,l.version].join(" · ");
+ const old=new Map(before.lines.map(l=>[identity(l),l]));
+ const next=new Map(after.lines.map(l=>[identity(l),l]));
+ for(const [key,l] of old){
+  const revised=next.get(key);
+  if(!revised){add(label(l),"Included","Removed");continue;}
+  for(const f of lineFields)add(label(l)+" · "+f.label,l[f.key],revised[f.key]);
+  add(label(l)+" · Episode amount",money(l.amount_minor),money(revised.amount_minor));
+ }
+ for(const [key,l] of next)if(!old.has(key))add(label(l),"Not included","Added · "+money(l.amount_minor));
+ add("Proposed total",money(before.lines.reduce((n,l)=>n+l.amount_minor,0)),money(after.lines.reduce((n,l)=>n+l.amount_minor,0)));
+ return <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium text-sm">Changes from previous proposal ({changes.length})</summary><div className="mt-3 space-y-3">{changes.length===0?<p className="text-sm">No changed terms.</p>:changes.map((c,i)=><div key={i} className="border-t pt-2 text-sm"><p className="font-medium break-words">{c.label}</p><div className="grid gap-2 sm:grid-cols-2"><div><p className="text-xs text-neutral-600">Previous</p><p className="whitespace-pre-wrap break-words">{c.before}</p></div><div><p className="text-xs text-neutral-600">Proposed</p><p className="whitespace-pre-wrap break-words">{c.after}</p></div></div></div>)}</div></details>;
+}
 export default async function RequestDetail({params}:{params:Promise<{id:string}>}){
  const account=await getCurrentAccount();
  if(!account||!["administrator","licensor","production_contractor"].includes(account.role))redirect("/account");
@@ -38,7 +58,7 @@ export default async function RequestDetail({params}:{params:Promise<{id:string}
  return <main className="account-frame space-y-4">
  <Link href="/account/requests" className="text-sm underline">Back to requests</Link>
  <header className="space-y-2"><h1 className="text-xl font-semibold break-words">{n.inquiry.subject}</h1><p className="text-sm">{n.inquiry.supplier_role==="licensor"?"License negotiation":"Production negotiation"} · {n.inquiry.supplier}</p><p className="text-sm font-semibold">{stateLabel[n.status]??n.status}</p><p className="text-sm whitespace-pre-wrap break-words">{n.inquiry.requested_scope}</p></header>
- {latest&&previous&&<section className="management-card space-y-3"><h2 className="font-semibold">Latest proposal #{latest.event_no}</h2><p className="text-sm">Proposed by {latest.actor} · {localDateTime(latest.created_at)}</p><QuoteDetails quote={previous}/>
+ {latest&&previous&&<section className="management-card space-y-3"><h2 className="font-semibold">Latest proposal #{latest.event_no}</h2><p className="text-sm">Proposed by {latest.actor} · {localDateTime(latest.created_at)}</p><QuoteDetails quote={previous}/>{offers.length>1&&<QuoteComparison before={offers[offers.length-2].payload as Quote} after={previous}/>}
  <p className="text-sm">These are preliminary terms. A binding agreement or order requires verified rights and authorization.</p>
  {offered&&opposite&&<DecisionForm key={"agree-"+n.state_no} {...base} operationKey={randomUUID()} kind="agree" label="Agree to these preliminary terms"/>}
  {(offered&&opposite||open&&account.role!=="administrator")&&<DecisionForm key={"decline-"+n.state_no} {...base} operationKey={randomUUID()} kind="decline" label="Decline"/>}
