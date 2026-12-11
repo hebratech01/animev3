@@ -7,7 +7,7 @@ type DraftLine=Omit<EpisodeLine,"amount_minor">&{amount:string};
 function blank(work:string):DraftLine{return {work,season:"",episode:"",version:"",rights_holder:"",rights_evidence:"",territory:"PH",rights_from:"",rights_until:"",distribution:"",preview:"",restrictions:"",deliverables:"",audio:"",subtitles:"",delivery_due:"",amount:""};}
 function toMinor(s:string):number{if(!/^\d{1,10}(\.\d{1,2})?$/.test(s))return 0;const [whole,fraction=""]=s.split(".");return Number(whole)*100+Number(fraction.padEnd(2,"0"));}
 function manilaInput(s:string){const t=new Date(s);return Number.isFinite(t.getTime())?new Date(t.getTime()+8*3600000).toISOString().slice(0,16):"";}
-function Hidden({inquiry,expected,operationKey,kind}:Base&{kind:string}){return <><input type="hidden" name="inquiry" value={inquiry}/><input type="hidden" name="expected" value={expected}/><input type="hidden" name="key" value={operationKey}/><input type="hidden" name="kind" value={kind}/></>;}
+function Hidden({inquiry,expected,operationKey,kind}:Base&{kind:string}){const [stableKey]=useState(operationKey);return <><input type="hidden" name="inquiry" value={inquiry}/><input type="hidden" name="expected" value={expected}/><input type="hidden" name="key" value={stableKey}/><input type="hidden" name="kind" value={kind}/></>;}
 export function QuoteForm(props:Base&{previous?:Quote;subject:string;label:string}){
  const [state,action,pending]=useActionState(negotiate,{} as NegotiationState);
  const [lines,setLines]=useState<DraftLine[]>(()=>props.previous?.lines.map(({amount_minor,...line})=>({...line,amount:(amount_minor/100).toFixed(2)}))??[blank(props.subject)]);
