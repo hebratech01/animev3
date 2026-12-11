@@ -10,6 +10,8 @@ begin
  -- Use a genuinely future absolute expiry independent of DB timezone.
  terms:=jsonb_set(terms,'{valid_until}',to_jsonb(to_char((clock_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z'));
  modified:=jsonb_set(terms,'{lines,0,amount_minor}','15000'::jsonb);
+ modified:=jsonb_set(modified,'{lines}',(modified->'lines')||jsonb_build_array(jsonb_set(jsonb_set(modified#>'{lines,0}','{episode}','"2"'::jsonb),'{amount_minor}','20000'::jsonb)));
+ if loxada_anime.validate_quote(modified)<>35000 then raise exception 'Incorrect exact total';end if;
  sid:=gen_random_uuid();insert into auth.sessions(id,user_id,created_at) values(sid,au,clock_timestamp());
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sid,'role','authenticated')::text,true);
  execute 'set local role authenticated';
@@ -33,6 +35,7 @@ begin
  second_id:=public.anime_negotiate(q,gen_random_uuid(),1,'offer',modified);
  v:=(public.anime_negotiation(q)->>'state_no')::bigint;
  if v<>3 then raise exception 'Wrong revision lineage';end if;
+ if not exists(select 1 from jsonb_array_elements(public.anime_inquiries()) e where e->>'id'=q::text and e->>'status'='offer' and e->>'needs_action'='false') then raise exception 'Admin queue state wrong';end if;
  begin perform public.anime_negotiate(q,gen_random_uuid(),1,'agree','{}');raise exception 'Stale agreement accepted' using errcode='ZX001';exception when serialization_failure then null;end;
  bad:=jsonb_set(modified,'{lines,0,amount_minor}','1.5'::jsonb);
  begin perform public.anime_negotiate(q,gen_random_uuid(),v,'offer',bad);raise exception 'Fractional minor accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
@@ -41,6 +44,7 @@ begin
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sid,'role','authenticated')::text,true);
  execute 'set local role authenticated';
+ if not exists(select 1 from jsonb_array_elements(public.anime_inquiries()) e where e->>'id'=q::text and e->>'needs_action'='true') then raise exception 'Supplier queue action missing';end if;
  perform public.anime_negotiate(q,gen_random_uuid(),v,'agree','{}');
  if public.anime_negotiation(q)->>'status'<>'terms_agreed' then raise exception 'Agreement not recorded';end if;
  if public.anime_negotiation(q)#>>'{events,3,quote_no}'<>'3' then raise exception 'Wrong accepted revision';end if;
@@ -57,6 +61,15 @@ begin
  execute 'set local role authenticated';
  perform public.anime_negotiate(q2,gen_random_uuid(),3,'decline','{"reason":"QA declined"}');
  if public.anime_negotiation(q2)->>'status'<>'decline' then raise exception 'Decline missing';end if;
+ execute 'reset role';
+ -- Rollback-only clock fixture: age the previously agreed quotation to exercise expiry read paths.
+ update loxada_anime.negotiation_event set payload=jsonb_set(payload,'{valid_until}','"2000-01-01T00:00:00Z"'::jsonb) where inquiry_id=q and event_no=3;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',(select id from auth.sessions where user_id=au order by created_at desc limit 1),'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ if public.anime_negotiation(q)->>'status'<>'expired' then raise exception 'Agreed terms expiry not derived';end if;
+ if not exists(select 1 from jsonb_array_elements(public.anime_inquiries()) e where e->>'id'=q::text and e->>'status'='expired') then raise exception 'Expired list status missing';end if;
+ bad:=jsonb_set(terms,'{valid_until}','"2000-01-01T00:00:00Z"'::jsonb);
+ begin perform public.anime_negotiate(q,gen_random_uuid(),4,'offer',bad);raise exception 'Expired proposal accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
  sid:=gen_random_uuid();insert into auth.sessions(id,user_id,created_at) values(sid,su,clock_timestamp());
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',sid,'role','authenticated')::text,true);
