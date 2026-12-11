@@ -109,6 +109,14 @@ begin
  execute 'set local role authenticated';
  d3:=public.anime_begin_delivery(c,2,gen_random_uuid());
  if d3=d2 then raise exception 'Correction did not create revision';end if;
+ begin perform public.anime_reuse_asset(d3,(video->>'id')::uuid,gen_random_uuid());raise exception 'Unrelated episode asset reused' using errcode='ZX001';exception when invalid_parameter_value then null;end;
+ perform public.anime_reuse_asset(d3,(t2->>'id')::uuid,gen_random_uuid());
+ if public.anime_storage_access(t2->>'path',true) then raise exception 'Reused asset overwrite allowed';end if;
+ v2:=public.anime_stage_asset(d3,gen_random_uuid(),'video','Corrected master','video/mp4',105);
+ execute 'reset role';
+ insert into storage.objects(bucket_id,name,metadata) values('anime-supply',v2->>'path','{"mimetype":"video/mp4","size":105}'::jsonb);
+ execute 'set local role authenticated';
+ perform public.anime_submit_delivery(d3,gen_random_uuid(),meta);
  begin perform public.anime_begin_delivery(c,1,gen_random_uuid());raise exception 'Accepted episode reopened' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  if (public.anime_deliveries(c)#>>'{deliveries,0,state}')<>'accepted' or (public.anime_deliveries(c)#>>'{deliveries,2,revision}')<>'2' then raise exception 'Accepted episode or correction lineage lost';end if;
  execute 'reset role';
