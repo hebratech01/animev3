@@ -1,0 +1,54 @@
+import Link from "next/link";
+import {notFound,redirect} from "next/navigation";
+import {randomUUID} from "node:crypto";
+import {getCurrentAccount} from "@/lib/auth/account";
+import {createClient} from "@/lib/supabase/server";
+import {lineFields,localDateTime,money,stateLabel,type Negotiation,type Quote,type NegotiationEvent} from "@/lib/anime/negotiation";
+import {QuoteForm,DecisionForm,MessageForm} from "./negotiation-forms";
+export const dynamic="force-dynamic";
+function QuoteDetails({quote}:{quote:Quote}){
+ return <div className="space-y-3"><dl className="grid gap-2 sm:grid-cols-2 text-sm">
+ <div><dt className="text-neutral-600">Compensation</dt><dd>{quote.method==="fixed_fee"?"Fixed fee (allocated by episode)":"Per accepted episode"}</dd></div>
+ <div><dt className="text-neutral-600">Valid until</dt><dd>{localDateTime(quote.valid_until)}</dd></div>
+ <div className="sm:col-span-2"><dt className="text-neutral-600">Payment terms</dt><dd className="whitespace-pre-wrap break-words">{quote.payment_terms}</dd></div>
+ </dl>
+ {quote.lines.map((line,i)=><section key={i} className="rounded-lg border p-3 space-y-2"><h3 className="font-semibold break-words">{line.work} · {line.season} · {line.episode} · {line.version}</h3><dl className="grid gap-2 sm:grid-cols-2 text-sm">
+ {lineFields.filter(f=>!["work","season","episode","version"].includes(f.key)).map(f=><div key={f.key} className={f.wide?"sm:col-span-2":""}><dt className="text-neutral-600">{f.label}</dt><dd className="whitespace-pre-wrap break-words">{line[f.key]}</dd></div>)}
+ <div><dt className="text-neutral-600">Territory</dt><dd>Philippines</dd></div><div><dt className="text-neutral-600">Episode amount</dt><dd>{money(line.amount_minor)}</dd></div></dl></section>)}
+ <p className="font-semibold text-right">Proposed total: {money(quote.lines.reduce((s,l)=>s+l.amount_minor,0))}</p>
+ </div>;
+}
+export default async function RequestDetail({params}:{params:Promise<{id:string}>}){
+ const account=await getCurrentAccount();
+ if(!account||!["administrator","licensor","production_contractor"].includes(account.role))redirect("/account");
+ const {id}=await params;
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))notFound();
+ const client=await createClient(true);
+ const {data,error}=await client.rpc("anime_negotiation",{p_inquiry:id});
+ if(error?.code==="42501")notFound();
+ if(error||!data)throw new Error("Unable to load negotiation");
+ const n=data as Negotiation;
+ const offers=n.events.filter(e=>e.kind==="offer");
+ const latest=offers[offers.length-1];
+ const previous=latest?.payload as Quote|undefined;
+ const opposite=latest&&latest.actor_role!==account.role;
+ const open=n.status==="open",offered=n.status==="offer",expired=n.status==="expired";
+ const base={inquiry:id,expected:n.state_no};
+ const eventLabel=(e:NegotiationEvent)=>e.kind==="offer"?"Proposal #"+e.event_no:e.kind==="agree"?"Preliminary terms agreed · proposal #"+e.quote_no:e.kind==="decline"?"Declined":e.kind==="withdraw"?"Withdrawn":"Message";
+ return <main className="account-frame space-y-4">
+ <Link href="/account/requests" className="text-sm underline">Back to requests</Link>
+ <header className="space-y-2"><h1 className="text-xl font-semibold break-words">{n.inquiry.subject}</h1><p className="text-sm">{n.inquiry.supplier_role==="licensor"?"License negotiation":"Production negotiation"} · {n.inquiry.supplier}</p><p className="text-sm font-semibold">{stateLabel[n.status]??n.status}</p><p className="text-sm whitespace-pre-wrap break-words">{n.inquiry.requested_scope}</p></header>
+ {latest&&previous&&<section className="management-card space-y-3"><h2 className="font-semibold">Latest proposal #{latest.event_no}</h2><p className="text-sm">Proposed by {latest.actor} · {localDateTime(latest.created_at)}</p><QuoteDetails quote={previous}/>
+ <p className="text-sm">These are preliminary terms. A binding agreement or order requires verified rights and authorization.</p>
+ {offered&&opposite&&<DecisionForm key={"agree-"+n.state_no} {...base} operationKey={randomUUID()} kind="agree" label="Agree to these preliminary terms"/>}
+ {(offered&&opposite||open&&account.role!=="administrator")&&<DecisionForm key={"decline-"+n.state_no} {...base} operationKey={randomUUID()} kind="decline" label="Decline"/>}
+ {offered&&!opposite&&<DecisionForm key={"withdraw-"+n.state_no} {...base} operationKey={randomUUID()} kind="withdraw" label="Withdraw proposal"/>}
+ </section>}
+ {!latest&&open&&<section className="management-card">{account.role==="administrator"?<DecisionForm {...base} operationKey={randomUUID()} kind="withdraw" label="Withdraw request"/>:<DecisionForm {...base} operationKey={randomUUID()} kind="decline" label="Decline request"/>}</section>}
+ <details className="management-card" open={open&&!latest}><summary className="font-semibold cursor-pointer">{latest?(offered&&opposite?"Make counteroffer":expired?"Renew proposal":"Revise terms"):"Prepare quotation"}</summary><div className="mt-3"><QuoteForm key={"quote-"+n.state_no} {...base} operationKey={randomUUID()} previous={previous} subject={n.inquiry.subject} label={latest?(offered&&opposite?"Send counteroffer":"Send revised quotation"):"Send quotation"}/></div></details>
+ <section className="management-card space-y-3"><h2 className="font-semibold">Discussion and revision history</h2>
+ {n.events.length===0&&<p className="text-sm text-neutral-600">No negotiation activity yet.</p>}
+ {n.events.map(e=><article className="border-t pt-3 space-y-1" key={e.event_no}><p className="font-semibold text-sm">{eventLabel(e)}</p><p className="text-xs text-neutral-600">{e.actor} · {localDateTime(e.created_at)}</p>{e.kind==="offer"?<details className="text-sm"><summary className="cursor-pointer">View exact proposed terms</summary><div className="mt-2"><QuoteDetails quote={e.payload as Quote}/></div></details>:<p className="text-sm whitespace-pre-wrap break-words">{(e.payload as {text?:string;reason?:string}).text??(e.payload as {reason?:string}).reason}</p>}</article>)}
+ <MessageForm key={"message-"+n.events.length} {...base} operationKey={randomUUID()}/>
+ </section></main>;
+}
