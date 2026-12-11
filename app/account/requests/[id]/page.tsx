@@ -5,6 +5,7 @@ import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
 import {lineFields,localDateTime,money,stateLabel,type Negotiation,type Quote,type NegotiationEvent} from "@/lib/anime/negotiation";
 import {QuoteForm,DecisionForm,MessageForm} from "./negotiation-forms";
+import {AcquisitionSection,type AcquisitionStatus} from "./acquisition-section";
 export const dynamic="force-dynamic";
 function QuoteDetails({quote}:{quote:Quote}){
  return <div className="space-y-3"><dl className="grid gap-2 sm:grid-cols-2 text-sm">
@@ -48,6 +49,10 @@ export default async function RequestDetail({params}:{params:Promise<{id:string}
  if(error?.code==="42501")notFound();
  if(error||!data)throw new Error("Unable to load negotiation");
  const n=data as Negotiation;
+ const acquisitionResult=await client.rpc("anime_acquisition_status",{p_inquiry:id});
+ if(acquisitionResult.error||!acquisitionResult.data)throw new Error("Unable to load acquisition");
+ const acquisition=acquisitionResult.data as AcquisitionStatus;
+ const locked=!!acquisition.intent&&["prepared","sent","cancel_requested","bound"].includes(acquisition.intent.state);
  const offers=n.events.filter(e=>e.kind==="offer");
  const latest=offers[offers.length-1];
  const previous=latest?.payload as Quote|undefined;
@@ -57,15 +62,16 @@ export default async function RequestDetail({params}:{params:Promise<{id:string}
  const eventLabel=(e:NegotiationEvent)=>e.kind==="offer"?"Proposal #"+e.event_no:e.kind==="agree"?"Preliminary terms agreed · proposal #"+e.quote_no:e.kind==="decline"?"Declined":e.kind==="withdraw"?"Withdrawn":"Message";
  return <main className="account-frame space-y-4">
  <Link href="/account/requests" className="text-sm underline">Back to requests</Link>
- <header className="space-y-2"><h1 className="text-xl font-semibold break-words">{n.inquiry.subject}</h1><p className="text-sm">{n.inquiry.supplier_role==="licensor"?"License negotiation":"Production negotiation"} · {n.inquiry.supplier}</p><p className="text-sm font-semibold">{stateLabel[n.status]??n.status}</p><p className="text-sm whitespace-pre-wrap break-words">{n.inquiry.requested_scope}</p></header>
+ <header className="space-y-2"><h1 className="text-xl font-semibold break-words">{n.inquiry.subject}</h1><p className="text-sm">{n.inquiry.supplier_role==="licensor"?"License negotiation":"Production negotiation"} · {n.inquiry.supplier}</p><p className="text-sm font-semibold">{acquisition.commitment?"Bound":stateLabel[n.status]??n.status}</p><p className="text-sm whitespace-pre-wrap break-words">{n.inquiry.requested_scope}</p></header>
  {latest&&previous&&<section className="management-card space-y-3"><h2 className="font-semibold">Latest proposal #{latest.event_no}</h2><p className="text-sm">Proposed by {latest.actor} · {localDateTime(latest.created_at)}</p><QuoteDetails quote={previous}/>{offers.length>1&&<QuoteComparison before={offers[offers.length-2].payload as Quote} after={previous}/>}
- <p className="text-sm">These are preliminary terms. A binding agreement or order requires verified rights and authorization.</p>
+ {!acquisition.commitment&&<p className="text-sm">These are preliminary terms. A binding agreement or order requires verified rights and authorization.</p>}
  {offered&&opposite&&<DecisionForm key={"agree-"+n.state_no} {...base} operationKey={randomUUID()} kind="agree" label="Agree to these preliminary terms"/>}
  {(offered&&opposite||open&&account.role!=="administrator")&&<DecisionForm key={"decline-"+n.state_no} {...base} operationKey={randomUUID()} kind="decline" label="Decline"/>}
  {offered&&!opposite&&<DecisionForm key={"withdraw-"+n.state_no} {...base} operationKey={randomUUID()} kind="withdraw" label="Withdraw proposal"/>}
  </section>}
  {!latest&&open&&<section className="management-card">{account.role==="administrator"?<DecisionForm {...base} operationKey={randomUUID()} kind="withdraw" label="Withdraw request"/>:<DecisionForm {...base} operationKey={randomUUID()} kind="decline" label="Decline request"/>}</section>}
- <details className="management-card" open={open&&!latest}><summary className="font-semibold cursor-pointer">{latest?(offered&&opposite?"Make counteroffer":expired?"Renew proposal":"Revise terms"):"Prepare quotation"}</summary><div className="mt-3"><QuoteForm key={"quote-"+n.state_no} {...base} operationKey={randomUUID()} previous={previous} subject={n.inquiry.subject} label={latest?(offered&&opposite?"Send counteroffer":"Send revised quotation"):"Send quotation"}/></div></details>
+ <AcquisitionSection data={acquisition} inquiry={id} quote={previous} quoteNo={latest?.event_no} agreed={n.status==="terms_agreed"} isAdmin={account.role==="administrator"} supplierRole={n.inquiry.supplier_role}/>
+ {!locked&&<details className="management-card" open={open&&!latest}><summary className="font-semibold cursor-pointer">{latest?(offered&&opposite?"Make counteroffer":expired?"Renew proposal":"Revise terms"):"Prepare quotation"}</summary><div className="mt-3"><QuoteForm key={"quote-"+n.state_no} {...base} operationKey={randomUUID()} previous={previous} subject={n.inquiry.subject} label={latest?(offered&&opposite?"Send counteroffer":"Send revised quotation"):"Send quotation"}/></div></details>}
  <section className="management-card space-y-3"><h2 className="font-semibold">Discussion and revision history</h2>
  {n.events.length===0&&<p className="text-sm text-neutral-600">No negotiation activity yet.</p>}
  {n.events.map(e=><article className="border-t pt-3 space-y-1" key={e.event_no}><p className="font-semibold text-sm">{eventLabel(e)}</p><p className="text-xs text-neutral-600">{e.actor} · {localDateTime(e.created_at)}</p>{e.kind==="offer"?<details className="text-sm"><summary className="cursor-pointer">View exact proposed terms</summary><div className="mt-2"><QuoteDetails quote={e.payload as Quote}/></div></details>:<p className="text-sm whitespace-pre-wrap break-words">{(e.payload as {text?:string;reason?:string}).text??(e.payload as {reason?:string}).reason}</p>}</article>)}
