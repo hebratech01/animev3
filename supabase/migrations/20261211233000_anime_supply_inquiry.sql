@@ -1,7 +1,7 @@
 -- FR-12 / FR-AN02 / FR-AN04 / CMD09: nonbinding direct inquiry only.
 -- No contract, rights, authority, payment or release is established by an inquiry.
 do $$ begin
- if loxada_link.identity() is distinct from 'AN' then raise exception 'Wrong department'; end if;
+ if loxada_link.identity() is distinct from 'anime-v3-classroom' then raise exception 'Wrong department'; end if;
 end $$;
 create table loxada_anime.supply_inquiry (
  id uuid primary key default gen_random_uuid(),
