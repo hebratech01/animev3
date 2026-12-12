@@ -2,7 +2,7 @@ export type EpisodeLine={
  work:string;season:string;episode:string;version:string;rights_holder:string;rights_evidence:string;territory:"PH";
  rights_from:string;rights_until:string;distribution:string;preview:string;restrictions:string;deliverables:string;audio:string;subtitles:string;delivery_due:string;amount_minor:number
 };
-export type Quote={currency:"PHP";method:"fixed_fee"|"per_accepted_episode";valid_until:string;payment_terms:string;lines:EpisodeLine[]};
+export type Quote={currency:"PHP";method:"fixed_fee"|"per_accepted_episode";valid_until:string;payment_terms:string;payment_schedule?:{trigger:"each_accepted"|"all_accepted";advance_by_line:number[]};lines:EpisodeLine[]};
 export type NegotiationEvent={event_no:number;actor_role:string;actor:string;kind:"offer"|"agree"|"decline"|"withdraw"|"message";quote_no:number|null;payload:Quote|{text?:string;reason?:string};created_at:string};
 export type Negotiation={inquiry:{id:string;subject:string;requested_scope:string;supplier_role:string;supplier:string};state_no:number;status:string;events:NegotiationEvent[]};
 export const money=(minor:number)=>new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP"}).format(minor/100);

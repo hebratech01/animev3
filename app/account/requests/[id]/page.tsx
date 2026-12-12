@@ -13,10 +13,11 @@ function QuoteDetails({quote}:{quote:Quote}){
  <div><dt className="text-neutral-600">Compensation</dt><dd>{quote.method==="fixed_fee"?"Fixed fee (allocated by episode)":"Per accepted episode"}</dd></div>
  <div><dt className="text-neutral-600">Valid until</dt><dd>{localDateTime(quote.valid_until)}</dd></div>
  <div className="sm:col-span-2"><dt className="text-neutral-600">Payment terms</dt><dd className="whitespace-pre-wrap break-words">{quote.payment_terms}</dd></div>
+ {quote.payment_schedule&&<div><dt className="text-neutral-600">Balance trigger</dt><dd>{quote.payment_schedule.trigger==="all_accepted"?"All episodes accepted":"Each episode accepted"}</dd></div>}
  </dl>
  {quote.lines.map((line,i)=><section key={i} className="rounded-lg border p-3 space-y-2"><h3 className="font-semibold break-words">{line.work} · {line.season} · {line.episode} · {line.version}</h3><dl className="grid gap-2 sm:grid-cols-2 text-sm">
  {lineFields.filter(f=>!["work","season","episode","version"].includes(f.key)).map(f=><div key={f.key} className={f.wide?"sm:col-span-2":""}><dt className="text-neutral-600">{f.label}</dt><dd className="whitespace-pre-wrap break-words">{line[f.key]}</dd></div>)}
- <div><dt className="text-neutral-600">Territory</dt><dd>Philippines</dd></div><div><dt className="text-neutral-600">Episode amount</dt><dd>{money(line.amount_minor)}</dd></div></dl></section>)}
+ <div><dt className="text-neutral-600">Territory</dt><dd>Philippines</dd></div><div><dt className="text-neutral-600">Episode amount</dt><dd>{money(line.amount_minor)}</dd></div>{quote.payment_schedule&&<div><dt className="text-neutral-600">Advance at binding</dt><dd>{money(quote.payment_schedule.advance_by_line[i])}</dd></div>}</dl></section>)}
  <p className="font-semibold text-right">Proposed total: {money(quote.lines.reduce((s,l)=>s+l.amount_minor,0))}</p>
  </div>;
 }
@@ -26,6 +27,8 @@ function QuoteComparison({before,after}:{before:Quote;after:Quote}){
  add("Compensation method",before.method==="fixed_fee"?"Fixed fee":"Per accepted episode",after.method==="fixed_fee"?"Fixed fee":"Per accepted episode");
  add("Validity",localDateTime(before.valid_until),localDateTime(after.valid_until));
  add("Payment terms",before.payment_terms,after.payment_terms);
+ add("Balance trigger",before.payment_schedule?.trigger??"Not structured",after.payment_schedule?.trigger??"Not structured");
+ add("Advance allocation",before.payment_schedule?.advance_by_line.map(money).join(" / ")??"Not structured",after.payment_schedule?.advance_by_line.map(money).join(" / ")??"Not structured");
  const identity=(l:Quote["lines"][number])=>JSON.stringify([l.work,l.season,l.episode,l.version].map(v=>v.trim().toLowerCase()));
  const label=(l:Quote["lines"][number])=>[l.work,l.season,l.episode,l.version].join(" · ");
  const old=new Map(before.lines.map(l=>[identity(l),l]));
@@ -72,7 +75,7 @@ export default async function RequestDetail({params}:{params:Promise<{id:string}
  </section>}
  {!latest&&open&&<section className="management-card">{account.role==="administrator"?<DecisionForm {...base} operationKey={randomUUID()} kind="withdraw" label="Withdraw request"/>:<DecisionForm {...base} operationKey={randomUUID()} kind="decline" label="Decline request"/>}</section>}
  <AcquisitionSection data={acquisition} inquiry={id} quote={previous} quoteNo={latest?.event_no} agreed={n.status==="terms_agreed"} isAdmin={account.role==="administrator"} supplierRole={n.inquiry.supplier_role}/>
- {acquisition.commitment&&<section className="management-card space-y-2"><h2 className="font-semibold">Contracted episode deliveries</h2><Link className="secondary-button inline-block" href={"/account/deliveries/"+acquisition.commitment.id}>{account.role==="administrator"?"Review deliveries":"Manage deliveries"}</Link></section>}
+ {acquisition.commitment&&<section className="management-card space-y-2"><h2 className="font-semibold">Contracted episode deliveries</h2><Link className="secondary-button inline-block" href={"/account/deliveries/"+acquisition.commitment.id}>{account.role==="administrator"?"Review deliveries":"Manage deliveries"}</Link><Link className="secondary-button inline-block" href="/account/payments">Payments</Link></section>}
  {!locked&&<details className="management-card" open={open&&!latest}><summary className="font-semibold cursor-pointer">{latest?(offered&&opposite?"Make counteroffer":expired?"Renew proposal":"Revise terms"):"Prepare quotation"}</summary><div className="mt-3"><QuoteForm key={"quote-"+n.state_no} {...base} operationKey={randomUUID()} previous={previous} subject={n.inquiry.subject} label={latest?(offered&&opposite?"Send counteroffer":"Send revised quotation"):"Send quotation"}/></div></details>}
  <section className="management-card space-y-3"><h2 className="font-semibold">Discussion and revision history</h2>
  {n.events.length===0&&<p className="text-sm text-neutral-600">No negotiation activity yet.</p>}
