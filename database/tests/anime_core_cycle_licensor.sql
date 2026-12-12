@@ -13,11 +13,13 @@ begin
  execute 'set local role authenticated';
  q:=public.anime_open_inquiry(lic,gen_random_uuid(),'QA acquisition','QA scope');
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_negotiate(q,gen_random_uuid(),0,'offer',t);
  begin perform public.anime_review_rights(q,1,1,gen_random_uuid(),'verified','QA','QA');raise exception 'Supplier review permitted' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_negotiate(q,gen_random_uuid(),1,'agree','{}');
@@ -31,6 +33,7 @@ begin
  begin perform public.anime_negotiate(q,gen_random_uuid(),2,'offer',t);raise exception 'Prepared scope could change' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  -- Simulate a peer that is reachable but has not authorized the business capability.
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_link.peer_key set capabilities=array['ping'] where peer='hq-v3-classroom' and direction in ('send','receive');
  execute 'set local role authenticated';
  begin perform public.anime_send_acquisition(i);raise exception 'Unavailable authority connection accepted' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
@@ -39,12 +42,14 @@ begin
  if public.anime_cancel_acquisition(i)<>'never_bound' then raise exception 'Local cancel failed';end if;
  i2:=public.anime_prepare_acquisition(q,1,gen_random_uuid());
  execute 'reset role';
+ execute 'set local role postgres';
  -- Rollback-only peer capability fixture. No live HQ request or budget approval claimed.
  update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal','anime.authority.cancel'] where peer='hq-v3-classroom' and direction='send';
  update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant','anime.authority.no_grant'] where peer='hq-v3-classroom' and direction='receive';
  execute 'set local role authenticated';
  perform public.anime_send_acquisition(i2);
  execute 'reset role';
+ execute 'set local role postgres';
  select evidence_hash into strict eh from loxada_anime.acquisition_intent where id=i2;
  p:=jsonb_build_object('hold_id',hold,'intent_id',i2,'version',1,'amount_minor','24690','currency','PHP','evidence_hash',eh,'expires_at',to_char((clock_timestamp()+interval '30 minutes') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z');
  select * into strict rkey from loxada_link.peer_key where peer='hq-v3-classroom' and direction='receive' and enabled;
@@ -57,12 +62,14 @@ begin
  if (response->>'raw')::jsonb#>>'{result,status}'<>'accepted' then raise exception 'Signed fixture rejected';end if;
  begin perform public.loxada_exchange_v1(raw,mac);raise exception 'Nonce replay allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  execute 'set local role authenticated';
  c:=public.anime_resolve_acquisition(i2,true);
  if public.anime_resolve_acquisition(i2,true)<>c then raise exception 'Binding replay differs';end if;
  if public.anime_acquisition_status(q)#>>'{commitment,id}'<>c::text then raise exception 'Commitment missing';end if;
  begin perform public.anime_cancel_acquisition(i2);raise exception 'Bound canceled as draft' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  if not exists(select 1 from loxada_link.job where operation='anime.authority.terminal' and effect_key=i2::text and payload->>'disposition'='bound' and payload->>'commitment_id'=c::text) then raise exception 'Terminal proof not durable';end if;
  if (select count(*) from loxada_anime.supply_commitment where inquiry_id=q)<>1 then raise exception 'Duplicate binding';end if;
  if (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>3000 or exists(select 1 from loxada_anime.supplier_earning where commitment_id=c) then raise exception 'Binding advance or earned compensation incorrect';end if;
@@ -72,6 +79,7 @@ begin
  begin perform 1 from loxada_anime.acquisition_grant;raise exception 'Direct grant read allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
  begin perform loxada_anime.receive_acquisition_grant(p);raise exception 'Direct grant issuance allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  begin perform public.anime_begin_delivery(gen_random_uuid(),1,gen_random_uuid());raise exception 'Unbound supply allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
@@ -87,11 +95,13 @@ begin
  if not public.anime_storage_access(video->>'path',true) or public.anime_storage_access('unreserved/path',true) then raise exception 'Storage path scope';end if;
  begin perform public.anime_submit_delivery(d,submit_key,meta);raise exception 'Missing upload accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  -- Rollback-only metadata fixtures; no object bytes/provider upload.
  insert into storage.objects(bucket_id,name,metadata) values('anime-supply',video->>'path','{"mimetype":"video/mp4","size":99}'::jsonb),('anime-supply',thumb->>'path','{"mimetype":"image/png","size":20}'::jsonb),('anime-supply',clip->>'path','{"mimetype":"video/mp4","size":30}'::jsonb),('anime-supply',cap->>'path','{"mimetype":"text/vtt","size":15}'::jsonb);
  execute 'set local role authenticated';
  begin perform public.anime_submit_delivery(d,submit_key,meta);raise exception 'Mismatched size accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  update storage.objects set metadata='{"mimetype":"video/mp4","size":100}'::jsonb where bucket_id='anime-supply' and name=video->>'path';
  execute 'set local role authenticated';
  if public.anime_submit_delivery(d,submit_key,meta)<>d or public.anime_submit_delivery(d,submit_key,meta)<>d then raise exception 'Submit retry failed';end if;
@@ -101,10 +111,12 @@ begin
  v2:=public.anime_stage_asset(d2,gen_random_uuid(),'video','Master','video/mp4',100);
  t2:=public.anime_stage_asset(d2,gen_random_uuid(),'thumbnail','Thumbnail','image/png',20);
  execute 'reset role';
+ execute 'set local role postgres';
  insert into storage.objects(bucket_id,name,metadata) values('anime-supply',v2->>'path','{"mimetype":"video/mp4","size":100}'::jsonb),('anime-supply',t2->>'path','{"mimetype":"image/png","size":20}'::jsonb);
  execute 'set local role authenticated';
  perform public.anime_submit_delivery(d2,gen_random_uuid(),meta);
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  if not public.anime_storage_access(video->>'path',false) or public.anime_storage_access(video->>'path',true) then raise exception 'Admin scoped preview failed';end if;
@@ -113,6 +125,7 @@ begin
  perform public.anime_inspect_delivery(d2,gen_random_uuid(),'correction_required','QA targeted episode 2 correction');
  begin perform public.anime_inspect_delivery(d2,gen_random_uuid(),'accepted','QA stale');raise exception 'Stale review accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  d3:=public.anime_begin_delivery(c,2,gen_random_uuid());
@@ -122,17 +135,20 @@ begin
  if public.anime_storage_access(t2->>'path',true) then raise exception 'Reused asset overwrite allowed';end if;
  v2:=public.anime_stage_asset(d3,gen_random_uuid(),'video','Corrected master','video/mp4',105);
  execute 'reset role';
+ execute 'set local role postgres';
  insert into storage.objects(bucket_id,name,metadata) values('anime-supply',v2->>'path','{"mimetype":"video/mp4","size":105}'::jsonb);
  execute 'set local role authenticated';
  perform public.anime_submit_delivery(d3,gen_random_uuid(),meta);
  begin perform public.anime_begin_delivery(c,1,gen_random_uuid());raise exception 'Accepted episode reopened' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  if (public.anime_deliveries(c)#>>'{deliveries,0,state}')<>'accepted' or (public.anime_deliveries(c)#>>'{deliveries,2,revision}')<>'2' then raise exception 'Accepted episode or correction lineage lost';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  begin perform public.anime_deliveries(c);raise exception 'Subscriber delivery read allowed' using errcode='ZX001';exception when insufficient_privilege then null;end;
  if public.anime_storage_access(video->>'path',false) then raise exception 'Subscriber asset access allowed';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  w:=public.anime_catalog_work(pk,'QA stable identity reference','QA canonical title','series');
@@ -159,6 +175,7 @@ begin
  release_id:=public.anime_catalog_release(v,start_at,false,'QA schedule',release_key,0);
  if public.anime_catalog_release(v,start_at,false,'QA schedule',release_key,0)<>release_id then raise exception 'Release replay differs';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  select episode_id into ep from loxada_anime.catalog_version where id=v;
  select revision into release_no from loxada_anime.catalog_release where id=release_id;
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'scheduled' then raise exception 'Incorrect schedule state';end if;
@@ -170,6 +187,7 @@ begin
  release_id:=public.anime_catalog_release(v,null,false,'QA immediate',release_key,release_no);
  if public.anime_catalog_release(v,null,false,'QA immediate',release_key,release_no)<>release_id then raise exception 'Immediate replay differs';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  select max(revision) into release_no from loxada_anime.catalog_release where episode_id=ep;
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'released' then raise exception 'Immediate release not effective';end if;
  -- Simulate a later read in this same rollback-only DO statement (statement_timestamp stays fixed).
@@ -177,6 +195,7 @@ begin
  execute 'set local role authenticated';
  begin perform public.anime_catalog_release(v,clock_timestamp()+interval '1 hour',false,'QA delayed replacement',gen_random_uuid(),release_no);raise exception 'Future replacement interrupted current release' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  result:=public.anime_discovery('QA alias',array['Adventure','Drama'],array['English'],array['ongoing'],array['series'],array['released'],'title',1,w);
@@ -191,6 +210,7 @@ begin
  begin perform public.anime_catalog_admin();raise exception 'Subscriber admin read' using errcode='ZX001';exception when insufficient_privilege then null;end;
  begin perform 1 from loxada_anime.catalog_version;raise exception 'Direct catalog access' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  -- Playback profile uses exact accepted primary and mapped WebVTT. No signed URL or media bytes in rollback fixture.
@@ -199,6 +219,7 @@ begin
  if public.anime_playback_profile(v,(video->>'id')::uuid,120,jsonb_build_array(jsonb_build_object('id',cap->>'id','language','en','label','English')),'QA playback inspection',play_key,0)<>play_profile then raise exception 'Profile retry differs';end if;
  if public.anime_playback_admin()->'profiles'->v::text->>'duration'<>'120' then raise exception 'Profile projection';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  select id into actor from loxada_anime.account where auth_id=su;
  if loxada_anime.playback_decision(actor,ep,clock_timestamp())->>'state'<>'unavailable' then raise exception 'Disabled playback allowed';end if;
  update loxada_anime.playback_control set classroom_enabled=true,authorization_reference='ROLLBACK QA ONLY';
@@ -207,6 +228,7 @@ begin
  plan:=public.anime_plan_draft('QA plan',10000,'QA catalog','QA terms',clock_timestamp()+interval '1 hour',null,gen_random_uuid());
  perform public.anime_plan_publish(plan,'QA authorization',gen_random_uuid());
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_anime.subscription_plan_version set effective_from=statement_timestamp()-interval '1 day' where id=plan;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
@@ -214,6 +236,7 @@ begin
  bill:=public.anime_subscription_accept(plan,10000,gen_random_uuid());
  if public.anime_playback_asset(ep,v,(video->>'id')::uuid)->>'state'<>'subscription_required' then raise exception 'Pending bill granted access';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  -- Same-statement fixture activates before statement timestamp for projection test.
  if loxada_anime.subscription_confirm(bill,'qa-play-charge','qa-play-event',10000,'PHP',statement_timestamp()-interval '1 minute',statement_timestamp()-interval '1 minute')<>'paid' then raise exception 'Fixture payment failed';end if;
  execute 'set local role authenticated';
@@ -235,6 +258,7 @@ begin
  -- Rollback-only elapsed-clock fixture: age timestamps; no real playback bytes.
  for j in 1..4 loop
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_anime.watch_session set last_at=clock_timestamp()-interval '16 seconds' where id=watch_id;
  update loxada_anime.watch_observation set observed_from=observed_from-interval '16 seconds',observed_until=observed_until-interval '16 seconds' where session_id=watch_id;
  execute 'set local role authenticated';
@@ -258,6 +282,7 @@ begin
  if watch_result->>'session'<>watch_id::text then raise exception 'Dismiss artificially created new view session';end if;
  revision_no:=(watch_result->>'revision')::bigint;
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_anime.watch_session set last_at=clock_timestamp()-interval '31 minutes' where id=watch_id;
  execute 'set local role authenticated';
  watch_result:=public.anime_watch_begin(ep,v,(video->>'id')::uuid,writer,false,revision_no,gen_random_uuid());
@@ -265,6 +290,7 @@ begin
  if public.anime_watchlist_set(w,false,1,gen_random_uuid())->>'saved'<>'false' then raise exception 'Remove failed';end if;
  if jsonb_array_length(public.anime_personal_anime(null)->'saved')<>0 then raise exception 'Removed title still saved';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  if (select count(*) from loxada_anime.watch_qualification where session_id=watch_id)<>1 or (select count(*) from loxada_anime.watch_observation where session_id=watch_id)<>4 then raise exception 'Duplicate engagement';end if;
  execute 'set local role authenticated';
  begin perform 1 from loxada_anime.watch_qualification;raise exception 'Private facts exposed' using errcode='ZX001';exception when insufficient_privilege then null;end;
@@ -276,12 +302,14 @@ begin
  if public.anime_playback_states(w)->>ep::text<>'available' then raise exception 'Batch playback state differs';end if;
  begin perform public.anime_playback_admin();raise exception 'Subscriber admin profile read' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  if loxada_anime.playback_decision(actor,ep,(select ends_at from loxada_anime.subscription_period where bill_id=bill))->>'state'<>'subscription_required' then raise exception 'Paid cutoff not exclusive';end if;
  if (loxada_anime.playback_decision(actor,ep,(select ends_at-interval '10 seconds' from loxada_anime.subscription_period where bill_id=bill))->>'expires_at')::timestamptz is distinct from (select ends_at from loxada_anime.subscription_period where bill_id=bill) then raise exception 'Asset grant exceeds paid cutoff';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  -- First episode was accepted, released and consumed, second correction not accepted yet.
  execute 'reset role';
+ execute 'set local role postgres';
  if (select sum(amount_minor) from loxada_anime.supplier_earning where commitment_id=c)<>12345 or (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>12345 then raise exception 'First accepted line gross mismatch';end if;
  if exists(select 1 from loxada_anime.supplier_settlement_money) then raise exception 'Delivery or viewing fabricated supplier settlement';end if;
  execute 'set local role authenticated';
@@ -294,6 +322,7 @@ begin
  second_start:=clock_timestamp()+interval '2 hours';
  perform public.anime_catalog_release(second_version,second_start,false,'QA second future schedule',gen_random_uuid(),0);
  execute 'reset role';
+ execute 'set local role postgres';
  select episode_id into strict second_episode from loxada_anime.catalog_version where id=second_version;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
@@ -306,10 +335,12 @@ begin
  result:=public.anime_discovery('',array[]::text[],array[]::text[],array[]::text[],array[]::text[],array[]::text[],'title',1,w);
  if result->>'total'<>'1' or jsonb_array_length(result->'episodes')<>2 then raise exception 'Title grouping duplicated';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
 
  execute 'reset role';
+ execute 'set local role postgres';
  if (select sum(amount_minor) from loxada_anime.supplier_earning where commitment_id=c)<>24690 or (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>24690 then raise exception 'Both accepted lines must conserve contract gross';end if;
  if (select count(*) from loxada_anime.subscription_money where bill_id=bill)<>1 or (select count(*) from loxada_anime.subscription_period where bill_id=bill)<>1 then raise exception 'Subscription payment or period duplicated';end if;
  -- Contextual subscriber service concern after genuine local authorization, no fabricated remedy or refund.
@@ -318,42 +349,50 @@ begin
  case_result:=public.anime_support_open('episode',ep,'QA playback concern','QA subscriber concern fixture',gen_random_uuid());
  support_id:=(case_result->>'id')::uuid;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  case_result:=public.anime_support_change(support_id,'claim','QA investigate exact episode',1,gen_random_uuid(),null);
  case_revision:=(case_result->>'revision')::bigint;
  begin perform public.anime_support_change(support_id,'resolve','QA premature technical closure',case_revision,gen_random_uuid(),null);raise exception 'Episode case closed without participant confirmation' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  case_result:=public.anime_support_change(support_id,'confirm_resolution','QA verified available access',case_revision,gen_random_uuid(),null);
  case_revision:=(case_result->>'revision')::bigint;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_support_change(support_id,'resolve','QA verified episode concern resolution',case_revision,gen_random_uuid(),null);
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  case_result:=public.anime_support_change(support_id,'reopen','QA issue recurred',case_revision+1,gen_random_uuid(),null);
  case_revision:=(case_result->>'revision')::bigint;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  case_result:=public.anime_support_change(support_id,'claim','QA renewed investigation',case_revision,gen_random_uuid(),null);
  case_revision:=(case_result->>'revision')::bigint;
  begin perform public.anime_support_change(support_id,'resolve','QA outdated confirmation',case_revision,gen_random_uuid(),null);raise exception 'Old participant confirmation reused' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  case_result:=public.anime_support_change(support_id,'confirm_resolution','QA renewed access confirmed',case_revision,gen_random_uuid(),null);
  case_revision:=(case_result->>'revision')::bigint;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_support_change(support_id,'resolve','QA current confirmation closure',case_revision,gen_random_uuid(),null);
  begin perform public.anime_contract_complete(c,'supply_financial','QA unpaid',gen_random_uuid());raise exception 'Unpaid contract closed' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_anime.supplier_payment_control set classroom_enabled=true,authorization_reference='ROLLBACK QA ONLY';
  for obligation_id in select id from loxada_anime.supplier_obligation where commitment_id=c loop
  execute 'set local role authenticated';
@@ -362,6 +401,7 @@ begin
  cash_id:=public.anime_supplier_settlement_confirm(settlement_id,true);
  if public.anime_supplier_settlement_confirm(settlement_id,true)<>cash_id then raise exception 'Duplicate cash';end if;
  execute 'reset role';
+ execute 'set local role postgres';
  end loop;
  if (select sum(m.amount_minor) from loxada_anime.supplier_settlement_money m join loxada_anime.supplier_settlement s on s.id=m.settlement_id join loxada_anime.supplier_obligation o on o.id=s.obligation_id where o.commitment_id=c)<>24690 then raise exception 'Supplier cash differs from contractual gross';end if;
  execute 'set local role authenticated';
@@ -369,12 +409,14 @@ begin
  if public.anime_contract_status(c)#>>'{status,supply_financial_ready}'<>'true' then raise exception 'Completed agreement not ready';end if;
  begin perform public.anime_contract_complete(c,'closed','QA active rights',gen_random_uuid());raise exception 'Rights prematurely closed' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  if loxada_anime.playback_decision(actor,ep,clock_timestamp())->>'state'<>'available' then raise exception 'Supplier completion revoked subscriber rights';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  if jsonb_array_length(public.anime_contract_status(c)->'completion')<>1 or public.anime_supplier_payments()#>>'{contracts,0,earned}'<>'24690' then raise exception 'Supplier statement missing verified completion';end if;
  if jsonb_array_length(public.anime_support_workspace(support_id)->'cases')<>0 then raise exception 'Subscriber concern disclosed to supplier';end if;
  execute 'reset role';
+ execute 'set local role postgres';
 end $$;
 select 'anime connected core cycle regression passed' result;
 rollback;
