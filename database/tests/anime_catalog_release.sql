@@ -152,6 +152,10 @@ begin
  begin perform public.anime_catalog_release(v,clock_timestamp(),false,'QA stale',gen_random_uuid(),0);raise exception 'Stale release allowed' using errcode='ZX001';exception when serialization_failure then null;end;
  perform public.anime_catalog_release(v,statement_timestamp(),false,'QA immediate',gen_random_uuid(),release_no);
  execute 'reset role';
+ select max(revision) into release_no from loxada_anime.catalog_release where episode_id=ep;
+ execute 'set local role authenticated';
+ begin perform public.anime_catalog_release(v,clock_timestamp()+interval '1 hour',false,'QA delayed replacement',gen_random_uuid(),release_no);raise exception 'Future replacement interrupted current release' using errcode='ZX001';exception when invalid_parameter_value then null;end;
+ execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  if jsonb_array_length(public.anime_released_catalog())<>1 then raise exception 'Released metadata missing';end if;
