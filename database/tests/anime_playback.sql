@@ -216,10 +216,12 @@ begin
  if grant_result->>'state'<>'available' or grant_result->>'path'<>video->>'path' or (grant_result->>'ttl')::int>60 then raise exception 'Exact bounded grant failed';end if;
  if public.anime_playback_asset(ep,v,(cap->>'id')::uuid)->>'state'<>'available' then raise exception 'Mapped caption denied';end if;
  if public.anime_playback_asset(ep,v,(clip->>'id')::uuid)->>'state'<>'unavailable' or public.anime_playback_asset(ep,gen_random_uuid(),(video->>'id')::uuid)->>'state'<>'unavailable' then raise exception 'Unrelated asset/version granted';end if;
- if public.anime_storage_access(video->>'path',false) or public.anime_discovery_storage(video->>'path') then raise exception 'Direct master storage read granted';end if;
+ if public.anime_storage_access(video->>'path',false) or public.anime_discovery_storage(video->>'path') or exists(select 1 from storage.objects where bucket_id='anime-supply' and name=video->>'path') then raise exception 'Direct master storage read granted';end if;
+ if public.anime_playback_states(w)->>ep::text<>'available' then raise exception 'Batch playback state differs';end if;
  begin perform public.anime_playback_admin();raise exception 'Subscriber admin profile read' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
  if loxada_anime.playback_decision(actor,ep,(select ends_at from loxada_anime.subscription_period where bill_id=bill))->>'state'<>'subscription_required' then raise exception 'Paid cutoff not exclusive';end if;
+ if (loxada_anime.playback_decision(actor,ep,(select ends_at-interval '10 seconds' from loxada_anime.subscription_period where bill_id=bill))->>'expires_at')::timestamptz is distinct from (select ends_at from loxada_anime.subscription_period where bill_id=bill) then raise exception 'Asset grant exceeds paid cutoff';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  -- Second episode has a different genre/language pair and a genuine future schedule.
@@ -238,6 +240,7 @@ begin
  if result->>'total'<>'0' then raise exception 'Cross-episode false match';end if;
  result:=public.anime_discovery('',array['Drama'],array['English'],array[]::text[],array[]::text[],array['coming_soon'],'title',1,w);
  if result->>'total'<>'1' or result#>>'{episodes,0,episode_id}'<>second_episode::text or result#>>'{episodes,0,availability}'<>'coming_soon' or result#>>'{episodes,0,starts_at}' is null then raise exception 'Coming soon or exact episode filter failed';end if;
+ if public.anime_playback_manifest(second_episode)->>'state'<>'coming_soon' then raise exception 'Future release access granted';end if;
  result:=public.anime_discovery('',array[]::text[],array[]::text[],array[]::text[],array[]::text[],array[]::text[],'title',1,w);
  if result->>'total'<>'1' or jsonb_array_length(result->'episodes')<>2 then raise exception 'Title grouping duplicated';end if;
  execute 'reset role';
@@ -314,6 +317,11 @@ begin
  execute 'set local role authenticated';
  if public.anime_released_catalog()<>'[]'::jsonb then raise exception 'Revoked release still visible';end if;
  if public.anime_discovery_asset((clip->>'id')::uuid) is not null or public.anime_discovery_storage(thumb->>'path') then raise exception 'Revoked promotion still readable';end if;
+ if public.anime_playback_asset(ep,v,(video->>'id')::uuid)->>'state'<>'unavailable' then raise exception 'Revoked playback still readable';end if;
+ execute 'reset role';
+ delete from auth.sessions where id=ss;
+ execute 'set local role authenticated';
+ begin perform public.anime_playback_manifest(ep);raise exception 'Revoked session accepted' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
 end $$;
 select 'anime playback regression passed' as result;
