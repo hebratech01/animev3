@@ -150,7 +150,7 @@ begin
  if loxada_anime.catalog_release_state(ep,'2099-01-01T00:00:00+08:00')<>'blocked' then raise exception 'Rights expiry not enforced';end if;
  execute 'set local role authenticated';
  begin perform public.anime_catalog_release(v,clock_timestamp(),false,'QA stale',gen_random_uuid(),0);raise exception 'Stale release allowed' using errcode='ZX001';exception when serialization_failure then null;end;
- perform public.anime_catalog_release(v,clock_timestamp(),false,'QA immediate',gen_random_uuid(),release_no);
+ perform public.anime_catalog_release(v,statement_timestamp(),false,'QA immediate',gen_random_uuid(),release_no);
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
