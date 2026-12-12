@@ -15,6 +15,10 @@ export async function catalogAction(_prev:CatalogState,form:FormData):Promise<Ca
  if(kind==="work")({error}=await client.rpc("anime_catalog_work",{p_key:key,p_reference:str("reference"),p_title:str("title"),p_kind:str("work_kind")}));
  else if(kind==="correct_work"&&uuid.test(str("work")))({error}=await client.rpc("anime_catalog_correct_work",{p_work:str("work"),p_title:str("title"),p_aliases:str("aliases").split("\n").map(v=>v.trim()).filter(Boolean),p_creator:str("creator"),p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
  else if(kind==="correct_display"&&uuid.test(version))({error}=await client.rpc("anime_catalog_correct_display",{p_version:version,p_title:str("title"),p_synopsis:str("synopsis"),p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
+ else if(kind==="discovery"&&uuid.test(version)&&uuid.test(str("right"))&&str("attest")==="yes"){
+ const list=(k:string)=>[...new Set(str(k).split("\n").map(v=>v.trim()).filter(Boolean))];
+ ({error}=await client.rpc("anime_discovery_approve",{p_version:version,p_right:str("right"),p_genres:list("genres"),p_audio:list("audio"),p_subtitles:list("subtitles"),p_status:str("status"),p_cover:str("cover")||null,p_preview:str("preview")||null,p_visible:str("visibility")==="visible",p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
+ }
  else if(kind==="map"&&uuid.test(str("delivery"))&&uuid.test(str("work")))({error}=await client.rpc("anime_catalog_map",{p_delivery:str("delivery"),p_work:str("work"),p_season_order:str("season_order")?Number(str("season_order")):null,p_season_label:str("season_label"),p_episode_order:Number(str("episode_order")),p_episode_label:str("episode_label"),p_evidence:str("evidence"),p_key:key}));
  else if(kind==="right"&&uuid.test(version)&&uuid.test(str("source"))&&str("attest")==="yes")({error}=await client.rpc("anime_catalog_right",{p_version:version,p_source_version:str("source"),p_evidence:str("evidence"),p_key:key}));
  else if(kind==="revoke"&&uuid.test(str("right")))({error}=await client.rpc("anime_catalog_revoke",{p_right:str("right"),p_reason:str("reason"),p_key:key}));
