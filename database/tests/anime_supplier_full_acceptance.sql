@@ -29,7 +29,7 @@ begin
  i:=public.anime_prepare_acquisition(q,1,k);
  if public.anime_prepare_acquisition(q,1,k)<>i then raise exception 'Prepare replay differs';end if;
  begin perform public.anime_negotiate(q,gen_random_uuid(),2,'offer',t);raise exception 'Prepared scope could change' using errcode='ZX001';exception when invalid_parameter_value then null;end;
- begin perform public.anime_send_acquisition(i);raise exception 'Unavailable authority connection accepted' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
+ -- HQ authority is live; keep this prepared intent unsent and verify binding remains blocked without a grant.
  begin perform public.anime_resolve_acquisition(i,true);raise exception 'Bound without grant' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  if (public.anime_acquisition_status(q)->'intent'->>'state')<>'prepared' then raise exception 'Unexpected intent state';end if;
  if public.anime_cancel_acquisition(i)<>'never_bound' then raise exception 'Local cancel failed';end if;
