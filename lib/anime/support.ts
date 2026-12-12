@@ -1,0 +1,11 @@
+export type SupportEvent={kind:string;message:string;staff:boolean;internal:boolean;at:string};
+export type SupportCase={id:string;context_kind:string;context_id:string|null;subject:string;state:string;revision:number;updated_at:string;mine:boolean|null;participant:string|null;root:string|null;events:SupportEvent[]};
+export type SupportWorkspace={actor:string;role:string;cases:SupportCase[]};
+export type RefundCharge={id:string;amount_minor:number;currency:string;allocated:boolean;eligible:boolean;confirmed_at:string};
+export type RefundProposal={id:string;state:string;amount_minor:number;money_id:string;proposer:string;case_revision:number;policy:string;reason:string;reviewer:string|null;findings:string|null;grant_expiry:string|null;execution_id:string|null;execution_state:string|null;current:boolean};
+export type RefundWorkspace={enabled:boolean;reviewers:number;delegations:{id:string;valid_until:string}[];charges:RefundCharge[];proposals:RefundProposal[]};
+export type RefundReceipt={id:string;bill_id:string;case_id:string;amount_minor:number;currency:string;confirmed_at:string;provider_object:string};
+export const caseLabel:Record<string,string>={open:"Open",investigating:"Investigating",awaiting_participant:"Awaiting response",awaiting_authority:"Awaiting Headquarters",executing:"Remedy pending confirmation",resolved:"Resolved"};
+export const contextLabel:Record<string,string>={general:"General concern",episode:"Episode access",bill:"Subscription billing",inquiry:"Supplier request",delivery:"Delivery"};
+export const refundLabel:Record<string,string>={proposed:"Awaiting independent assessment",assessed:"Independently assessed",requested:"Awaiting Headquarters",authorized:"Authorized — not yet refunded",executing:"Pending confirmation",confirmed:"Confirmed classroom refund",withdrawn:"Withdrawn"};
+export const supportLink=(kind:string,id:string)=>"/account/support?kind="+encodeURIComponent(kind)+"&context="+encodeURIComponent(id);

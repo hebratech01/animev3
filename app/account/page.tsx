@@ -25,6 +25,7 @@ export default async function AccountPage() {
       {account.role==="administrator"&&<nav className="mt-3"><Link className="secondary-button" href="/account/anime">Anime</Link></nav>}
       {account.role==="subscriber"&&<nav className="mt-3 flex flex-wrap gap-3"><Link className="secondary-button" href="/account/browse">Browse</Link><Link className="secondary-button" href="/account/watchlist">Watchlist</Link><Link className="secondary-button" href="/account/subscriptions">Subscription</Link></nav>}
       {account.role==="administrator"&&<nav className="mt-3"><Link className="secondary-button" href="/account/subscriptions">Subscriptions</Link></nav>}
+      <nav className="mt-3"><Link className="secondary-button" href="/account/support">{account.role==="administrator"?"Support cases":"Support"}</Link></nav>
       {canManage(account.role) && <nav aria-label="Account management" className="mt-4 flex flex-wrap gap-3"><Link className="secondary-button" href="/account/invitations">Invitations</Link><Link className="secondary-button" href="/account/access">Account access</Link></nav>}
       {canOperateIntegration(account.role) && <nav className="mt-3"><Link className="secondary-button" href="/account/connections">System connections</Link></nav>}
     </main>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {supportLink} from "@/lib/anime/support";
 import {notFound,redirect} from "next/navigation";
 import {randomUUID} from "node:crypto";
 import {getCurrentAccount} from "@/lib/auth/account";
@@ -26,7 +27,7 @@ export default async function DeliveryPage({params}:{params:Promise<{id:string}>
  {!admin&&draft&&<>{revisions.length>1&&<div className="space-y-2"><p className="text-sm font-medium">Unchanged assets from previous revision</p>{revisions[revisions.length-2].assets.filter(m=>m.uploaded&&!d.assets.some(a=>a.kind===m.kind&&(["video","thumbnail"].includes(m.kind)||a.label===m.label))).map(m=><ReuseForm key={m.id} {...base} operationKey={randomUUID()} source={m.id} label={m.label}/>)}</div>}<UploadForm key={"add-"+d.assets.length} delivery={d.id} existing={d.assets}/><DraftForm {...base} operationKey={randomUUID()} metadata={d.metadata} ready={ready}/></>}
  {!draft&&<ReadMetadata metadata={d.metadata}/>}
  {d.inspection&&<div className="rounded-lg border p-3 text-sm"><p className="font-semibold">{states[d.inspection.decision]}</p><p className="whitespace-pre-wrap break-words">{d.inspection.findings}</p></div>}
- {admin&&d.state==="submitted"&&<InspectionForm {...base} operationKey={randomUUID()}/>}
+ {admin&&d.state==="submitted"&&<InspectionForm {...base} operationKey={randomUUID()}/>}<Link className="text-sm underline" href={supportLink("delivery",d.id)}>Report delivery issue</Link>
  </div>}
  {!admin&&(!d||d.state==="correction_required")&&<BeginForm {...base} operationKey={randomUUID()} line={idx+1} label={d?"Prepare corrected episode":"Prepare delivery"}/>}
  {revisions.length>1&&<details><summary className="cursor-pointer text-sm font-medium">Previous revisions</summary><div className="mt-2 space-y-2">{revisions.slice(0,-1).map(old=><div key={old.id} className="border-t pt-2 text-sm"><p>Revision {old.revision} · {states[old.state]}</p><p className="whitespace-pre-wrap break-words">{old.inspection?.findings}</p>{old.assets.filter(m=>m.uploaded).map(m=><div key={m.id} className="mt-2"><p>{m.label}</p><Preview asset={m}/></div>)}</div>)}</div></details>}

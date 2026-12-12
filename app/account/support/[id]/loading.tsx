@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="account-frame space-y-4" aria-busy="true"><div className="skeleton h-5 w-24"/><div className="skeleton h-7 w-3/4"/><div className="management-card space-y-3">{[0,1,2].map(i=><div key={i} className="skeleton h-10 w-full"/>)}</div></main>;}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {supportLink} from "@/lib/anime/support";
 import {notFound,redirect} from "next/navigation";
 import {randomUUID} from "node:crypto";
 import {getCurrentAccount} from "@/lib/auth/account";
@@ -77,5 +78,5 @@ export default async function RequestDetail({params}:{params:Promise<{id:string}
  {n.events.length===0&&<p className="text-sm text-neutral-600">No negotiation activity yet.</p>}
  {n.events.map(e=><article className="border-t pt-3 space-y-1" key={e.event_no}><p className="font-semibold text-sm">{eventLabel(e)}</p><p className="text-xs text-neutral-600">{e.actor} · {localDateTime(e.created_at)}</p>{e.kind==="offer"?<details className="text-sm"><summary className="cursor-pointer">View exact proposed terms</summary><div className="mt-2"><QuoteDetails quote={e.payload as Quote}/></div></details>:<p className="text-sm whitespace-pre-wrap break-words">{(e.payload as {text?:string;reason?:string}).text??(e.payload as {reason?:string}).reason}</p>}</article>)}
  <MessageForm key={"message-"+n.events.length} {...base} operationKey={randomUUID()}/>
- </section></main>;
+ </section><Link className="text-sm underline" href={supportLink("inquiry",id)}>Get help with this request</Link></main>;
 }
