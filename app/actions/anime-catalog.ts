@@ -15,6 +15,10 @@ export async function catalogAction(_prev:CatalogState,form:FormData):Promise<Ca
  if(kind==="work")({error}=await client.rpc("anime_catalog_work",{p_key:key,p_reference:str("reference"),p_title:str("title"),p_kind:str("work_kind")}));
  else if(kind==="correct_work"&&uuid.test(str("work")))({error}=await client.rpc("anime_catalog_correct_work",{p_work:str("work"),p_title:str("title"),p_aliases:str("aliases").split("\n").map(v=>v.trim()).filter(Boolean),p_creator:str("creator"),p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
  else if(kind==="correct_display"&&uuid.test(version))({error}=await client.rpc("anime_catalog_correct_display",{p_version:version,p_title:str("title"),p_synopsis:str("synopsis"),p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
+ else if(kind==="playback"&&uuid.test(version)&&uuid.test(str("video"))&&str("attest")==="yes"){
+ const captions=Array.from(form.entries()).filter(([k,v])=>k.startsWith("caption:")&&String(v).trim()).map(([k,v])=>({id:k.slice(8),language:String(v).trim(),label:str("label:"+k.slice(8))}));
+ ({error}=await client.rpc("anime_playback_profile",{p_version:version,p_video:str("video"),p_duration:Number(str("duration")),p_captions:captions,p_findings:str("findings"),p_key:key,p_expected:Number(str("expected"))}));
+ }
  else if(kind==="discovery"&&uuid.test(version)&&uuid.test(str("right"))&&str("attest")==="yes"){
  const list=(k:string)=>[...new Set(str(k).split("\n").map(v=>v.trim()).filter(Boolean))];
  ({error}=await client.rpc("anime_discovery_approve",{p_version:version,p_right:str("right"),p_genres:list("genres"),p_audio:list("audio"),p_subtitles:list("subtitles"),p_status:str("status"),p_cover:str("cover")||null,p_preview:str("preview")||null,p_visible:str("visibility")==="visible",p_evidence:str("evidence"),p_key:key,p_expected:Number(str("expected"))}));
