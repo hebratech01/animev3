@@ -223,6 +223,18 @@ begin
  if (select count(*) from loxada_anime.catalog_episode where work_id=w)<>1 then raise exception 'Duplicate canonical episode';end if;
  if (select metadata->>'episode_title' from loxada_anime.catalog_version where id=v)<>'QA episode' then raise exception 'Original accepted metadata overwritten';end if;
  execute 'set local role authenticated';
+ if jsonb_array_length(public.anime_catalog_admin()->'episodes')<>1 then raise exception 'Admin catalog projection missing';end if;
+ perform public.anime_catalog_readiness(v,false,'QA media quarantined',gen_random_uuid());
+ execute 'reset role';
+ if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'blocked' then raise exception 'Quarantined media remained released';end if;
+ execute 'set local role authenticated';
+ perform public.anime_catalog_readiness(v,true,'QA reinspection after quarantine',gen_random_uuid());
+ perform public.anime_catalog_release(v,null,true,'QA withdrawal',gen_random_uuid(),release_no);
+ execute 'reset role';
+ if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'withdrawn' then raise exception 'Withdrawal not effective';end if;
+ select max(revision) into release_no from loxada_anime.catalog_release where episode_id=ep;
+ execute 'set local role authenticated';
+ perform public.anime_catalog_release(v,null,false,'QA reauthorized after withdrawal',gen_random_uuid(),release_no);
  perform public.anime_catalog_revoke(alt_right,'QA documented alternate revocation',gen_random_uuid());
 
  execute 'reset role';
