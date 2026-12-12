@@ -34,6 +34,8 @@ begin
  update loxada_anime.subscription_plan_version set effective_from='2025-01-02T00:00:00+08:00' where id=v2;
  if loxada_anime.subscription_confirm(b1,'qa-charge1','qa-event1',10000,'PHP','2025-01-31T12:00:00+08:00','2025-01-31T12:00:00+08:00')<>'paid' then raise exception 'First charge not activated';end if;
  if loxada_anime.subscription_confirm(b1,'qa-charge1','qa-event1-repeat',10000,'PHP','2025-01-31T12:00:00+08:00','2025-01-31T12:00:00+08:00')<>'paid' then raise exception 'Charge replay';end if;
+ if (select count(*) from loxada_anime.subscription_payment_delivery d join loxada_anime.subscription_money m on m.id=d.money_id where m.bill_id=b1)<>2 then raise exception 'Repeat event alias not retained';end if;
+ begin perform loxada_anime.subscription_confirm(b1,'qa-conflict','qa-event1-repeat',10000,'PHP','2025-01-31T12:00:00+08:00','2025-01-31T12:00:00+08:00');raise exception 'Conflicting event alias accepted' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  if (select ends_at from loxada_anime.subscription_period where bill_id=b1)<>'2025-02-28T12:00:00+08:00'::timestamptz then raise exception 'January anchor';end if;
  if loxada_anime.subscription_active(sid,'2025-02-28T12:00:00+08:00') then raise exception 'End not exclusive';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
