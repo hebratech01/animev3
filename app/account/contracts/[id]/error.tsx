@@ -1,0 +1,1 @@
+"use client";export default function ErrorPage({reset}:{error:Error;reset:()=>void}){return <main className="account-frame"><section className="management-card space-y-2" role="alert"><p>Unable to load agreement obligations.</p><button className="secondary-button" onClick={reset}>Retry</button></section></main>;}

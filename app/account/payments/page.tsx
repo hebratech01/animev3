@@ -23,6 +23,6 @@ export default async function Payments(){
  <details><summary className="cursor-pointer text-sm font-medium">Accepted payment terms</summary><p className="mt-2 text-sm whitespace-pre-wrap break-words">{c.terms}</p></details>
  {!c.obligations.length&&c.schedule&&<p className="text-sm">No payment obligation has been triggered.</p>}
  {c.obligations.map(o=><article key={o.id} className="border-t pt-3 space-y-2"><h3 className="font-medium">Episode line {o.line} · {o.kind==="advance"?"Advance":"Balance"} · {money(o.amount_minor)}</h3><p className="text-sm">{o.confirmed_at?"Confirmed":o.settlement_id?"Awaiting confirmation":"Due"} · {localDateTime(o.confirmed_at??o.trigger_at)}</p>{o.reference&&<p className="text-xs break-all">{o.reference}</p>}{admin&&!o.confirmed_at&&<PaymentForm operationKey={randomUUID()} id={o.settlement_id??o.id} kind={o.settlement_id?"confirm":"request"} enabled={n.enabled}/>}</article>)}
- <Link className="text-sm underline" href={supportLink("inquiry",c.inquiry_id)}>Report a settlement discrepancy</Link>
+ <div className="flex flex-wrap gap-3"><Link className="text-sm underline" href={"/account/contracts/"+c.id}>Agreement obligations</Link><Link className="text-sm underline" href={supportLink("inquiry",c.inquiry_id)}>Report a settlement discrepancy</Link></div>
  </section>;})}</main>;
 }
