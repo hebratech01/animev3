@@ -1,6 +1,6 @@
 begin;
 do $$
-declare au uuid;su uuid;sid uuid;sa uuid:=gen_random_uuid();ss uuid:=gen_random_uuid();v1 uuid;v2 uuid;b1 uuid;b2 uuid;b3 uuid;b4 uuid;b5 uuid;pk uuid:=gen_random_uuid();bk uuid:=gen_random_uuid();t timestamptz;st jsonb;period_id uuid;
+declare b6 uuid; b7 uuid; recovery_id uuid; au uuid;su uuid;sid uuid;sa uuid:=gen_random_uuid();ss uuid:=gen_random_uuid();v1 uuid;v2 uuid;b1 uuid;b2 uuid;b3 uuid;b4 uuid;b5 uuid;pk uuid:=gen_random_uuid();bk uuid:=gen_random_uuid();t timestamptz;st jsonb;period_id uuid;
 begin
  select auth_id into strict au from loxada_anime.account where active and role='administrator';
  select id,auth_id into strict sid,su from loxada_anime.account where active and role='subscriber';
@@ -60,6 +60,31 @@ begin
  if exists(select 1 from loxada_anime.subscription_period where bill_id=b5) then raise exception 'Mismatch interval';end if;
  if (select amount_minor from loxada_anime.subscription_bill where id=b1)<>10000 then raise exception 'Historical price changed';end if;
  if (select count(*) from loxada_anime.subscription_period where subscriber_id=sid)<>3 then raise exception 'Duplicate period';end if;
+ if loxada_anime.subscription_month_end('2024-01-31T09:00:00+08:00',31)<>'2024-02-29T09:00:00+08:00'::timestamptz then raise exception 'Leap month';end if;
+ if loxada_anime.subscription_month_end('2025-12-31T09:00:00+08:00',31)<>'2026-01-31T09:00:00+08:00'::timestamptz then raise exception 'Year rollover';end if;
+ -- Rollback-only reconciliation outcome, so a new independent obligation can exercise recovery.
+ update loxada_anime.subscription_bill set state='cancelled' where id=b5;
+ execute 'set local role authenticated';
+ b6:=public.anime_subscription_accept(v2,12000,gen_random_uuid());
+ execute 'reset role';
+ update loxada_anime.account set active=false where id=sid;
+ if loxada_anime.subscription_confirm(b6,'qa-recovery','qa-event6',12000,'PHP',clock_timestamp(),clock_timestamp())<>'paid_unfulfilled' then raise exception 'Inactive fulfillment not held';end if;
+ update loxada_anime.account set active=true where id=sid;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ recovery_id:=public.anime_subscription_recover(b6);
+ if public.anime_subscription_recover(b6)<>recovery_id then raise exception 'Recovery replay';end if;
+ if jsonb_array_length(public.anime_subscription_admin()->'versions')<>2 then raise exception 'Admin version projection';end if;
+ execute 'reset role';
+ if (select count(*) from loxada_anime.subscription_money where bill_id=b6)<>1 or (select count(*) from loxada_anime.subscription_period where bill_id=b6)<>1 then raise exception 'Recovery charged again or duplicated interval';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ b7:=public.anime_subscription_accept(v2,12000,gen_random_uuid());
+ execute 'reset role';
+ update loxada_anime.subscription_control set classroom_payment_enabled=false;
+ execute 'set local role authenticated';
+ begin perform public.anime_subscription_classroom_pay(b7,true);raise exception 'Disabled payment allowed' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
+ execute 'reset role';
  execute 'set local role authenticated';
  begin perform public.anime_subscription_admin();raise exception 'Subscriber admin read' using errcode='ZX001';exception when insufficient_privilege then null;end;
  begin perform 1 from loxada_anime.subscription_money;raise exception 'Direct money read' using errcode='ZX001';exception when insufficient_privilege then null;end;
