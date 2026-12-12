@@ -18,7 +18,7 @@ export async function catalogAction(_prev:CatalogState,form:FormData):Promise<Ca
  else if(kind==="revoke"&&uuid.test(str("right")))({error}=await client.rpc("anime_catalog_revoke",{p_right:str("right"),p_reason:str("reason"),p_key:key}));
  else if(kind==="readiness"&&uuid.test(version)&&["yes","no"].includes(str("ready"))&& (str("ready")==="no"||str("attest")==="yes"))({error}=await client.rpc("anime_catalog_readiness",{p_version:version,p_ready:str("ready")==="yes",p_findings:str("findings"),p_key:key}));
  else if((kind==="schedule"||kind==="withdraw")&&uuid.test(version)){
-  const start=kind==="withdraw"?null:str("start")==="now"?str("now_at"):str("start")+":00+08:00";
+  const start=kind==="withdraw"||str("start")==="now"?null:str("start")+":00+08:00";
   if(start!==null&&!Number.isFinite(Date.parse(start)))return {error:"Choose an actual release date and time."};
   ({error}=await client.rpc("anime_catalog_release",{p_version:version,p_start:start,p_withdraw:kind==="withdraw",p_reason:str("reason"),p_key:key,p_expected:Number(str("expected"))}));
  }else return {error:"Complete the required fields and confirmations."};
