@@ -2,6 +2,14 @@ import Link from "next/link";
 import {redirect} from "next/navigation";
 import {getCurrentAccount} from "@/lib/auth/account";
 import {createClient} from "@/lib/supabase/server";
+import {parseFilters,rpcFilters,type Discovery} from "@/lib/anime/discovery";
+import BrowseClient from "./browse-client";
 export const dynamic="force-dynamic";
-type Episode={id:string;work_id:string;title:string;kind:string;season:string|null;episode:string;episode_title:string;synopsis:string};
-export default async function Browse(){const a=await getCurrentAccount();if(!a||a.role!=="subscriber")redirect("/account");const client=await createClient(true);const {data,error}=await client.rpc("anime_released_catalog");if(error)throw new Error("Unable to load available anime");const rows=(data??[]) as Episode[];const works=[...new Set(rows.map(r=>r.work_id))];return <main className="account-frame space-y-4"><Link href="/account" className="text-sm underline">Back to account</Link><h1 className="text-xl font-semibold">Browse</h1>{!rows.length&&<p className="text-sm">No anime is currently available.</p>}{works.map(id=>{const items=rows.filter(r=>r.work_id===id);return <section className="management-card space-y-2" key={id}><h2 className="font-semibold">{items[0].title}</h2>{items.map(e=><article className="border-t pt-2 text-sm" key={e.id}><h3 className="font-medium">{e.season?e.season+" · ":""}{e.episode} · {e.episode_title}</h3><p className="whitespace-pre-wrap break-words">{e.synopsis}</p></article>)}</section>})}</main>;}
+export default async function Browse({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
+ const account=await getCurrentAccount();if(account?.role!=="subscriber")redirect("/account");
+ const params=new URLSearchParams();
+ for(const [k,v] of Object.entries(await searchParams))for(const x of Array.isArray(v)?v:v?[v]:[])params.append(k,x);
+ const filters=parseFilters(params);
+ const client=await createClient(true);const {data,error}=await client.rpc("anime_discovery",rpcFilters(filters));
+ return <main className="anime-browse space-y-4"><Link href="/account" className="text-sm underline">Back to account</Link><h1 className="text-2xl font-semibold">Browse</h1><BrowseClient initial={filters} initialData={error?null:data as Discovery}/></main>;
+}
