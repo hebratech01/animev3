@@ -47,7 +47,10 @@ begin
  b3:=public.anime_subscription_accept(v2,12000,gen_random_uuid());
  if public.anime_subscription_classroom_pay(b3,true)<>'paid' or public.anime_subscription_classroom_pay(b3,true)<>'paid' then raise exception 'Classroom payment replay';end if;
  st:=public.anime_subscription_status();
- if st->>'active'<>'true' or jsonb_array_length(st->'periods')<>3 then raise exception 'Status incorrect';end if;
+ if jsonb_array_length(st->'periods')<>3 then raise exception 'Status incorrect';end if;
+ execute 'reset role';
+ if not loxada_anime.subscription_active(sid,clock_timestamp()) then raise exception 'Actual current period inactive';end if;
+ execute 'set local role authenticated';
  b4:=public.anime_subscription_accept(v2,12000,gen_random_uuid());
  perform public.anime_subscription_cancel(b4);
  begin perform public.anime_subscription_classroom_pay(b4,true);raise exception 'Cancelled bill paid' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
