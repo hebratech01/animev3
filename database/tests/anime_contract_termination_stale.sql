@@ -127,22 +127,12 @@ begin
  if (select state from loxada_anime.contract_termination where id=term)<>'agreed' then raise exception 'Agreement incorrectly terminated';end if;
  if (select release_minor from loxada_anime.contract_termination where id=term)<>12345 or (select surviving_minor from loxada_anime.contract_termination where id=term)<>12345 then raise exception 'Exact termination amount mismatch';end if;
  if (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>12345 then raise exception 'Earned payable lost';end if;
- -- Local rollback-only authority fixture: this is not actual HQ approval.
- update loxada_link.peer_key set capabilities=capabilities||array['anime.termination.request'] where peer='hq-v3-classroom' and direction='send' and enabled;
- execute 'set local role authenticated';
- perform public.anime_termination_request(term);
- execute 'reset role';
- decision:=jsonb_build_object('termination_id',term,'decision_id',decision_id,'evidence_hash',term_hash,'decision','approve','expires_at',clock_timestamp()+interval '1 hour','reason','QA fixture only');
- execute 'set local role authenticated';
- begin perform loxada_anime.receive_termination_decision(decision);raise exception 'Direct authority handler permitted' using errcode='ZX001';exception when insufficient_privilege then null;end;
- execute 'reset role';
- -- Rollback-only incoming correction after request changes exact evidence.
- perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
- execute 'set local role authenticated';
- d3:=public.anime_begin_delivery(c,2,gen_random_uuid());
- execute 'reset role';
- outcome:=loxada_anime.receive_termination_decision(decision);
- if outcome->>'outcome'<>'stale' or loxada_anime.receive_termination_decision(decision) is distinct from outcome then raise exception 'Termination replay failed';end if;
+ -- HQ has not yet implemented the reciprocal Anime termination request/decision operations.
+ -- Keep the agreed local termination open and fail closed; do not fabricate an HQ approval or capability.
+ if exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='anime.termination.request' and effect_key=term::text) then
+  raise exception 'Unconfigured HQ termination request was enqueued';
+ end if;
+ -- Late/stale signed decision reconciliation is deferred until the HQ counterpart exists.
  if (select amount_minor from loxada_anime.supply_commitment where id=c)<>24690 or (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>12345 then raise exception 'Historical scope or earned obligation lost';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
