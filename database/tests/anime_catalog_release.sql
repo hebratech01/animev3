@@ -1,6 +1,6 @@
 begin;
 do $$
-declare w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
+declare alt_right uuid; alt_version uuid; alt_delivery uuid; alt_commitment uuid; alt_intent uuid; alt_video jsonb; alt_thumb jsonb; w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
 begin
  select auth_id into strict au from loxada_anime.account where role='administrator' and active;
  select id,auth_id into strict lic,lu from loxada_anime.account where role='licensor' and active;
@@ -170,7 +170,55 @@ begin
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
+ -- Second independent binding via signed rollback fixture; same verified canonical version.
+ q2:=public.anime_open_inquiry(lic,gen_random_uuid(),'QA alternate license','QA exact scope');
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ t:=jsonb_set(t,'{lines}',jsonb_build_array(t#>'{lines,0}'));
+ perform public.anime_negotiate(q2,gen_random_uuid(),0,'offer',t);
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ perform public.anime_negotiate(q2,gen_random_uuid(),1,'agree','{}');
+ perform public.anime_review_rights(q2,1,1,gen_random_uuid(),'verified','QA alternate reference','QA independently reviewed exact scope');
+ alt_intent:=public.anime_prepare_acquisition(q2,1,gen_random_uuid());
+ perform public.anime_send_acquisition(alt_intent);
+ execute 'reset role';
+ select evidence_hash into strict eh from loxada_anime.acquisition_intent where id=alt_intent;
+ p:=jsonb_build_object('hold_id',gen_random_uuid(),'intent_id',alt_intent,'version',1,'amount_minor','12345','currency','PHP','evidence_hash',eh,'expires_at',to_char((clock_timestamp()+interval '30 minutes') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z');
+ now_s:=floor(extract(epoch from clock_timestamp()));
+ raw:=jsonb_build_object('v',1,'environment','classroom','sender','hq-v3-classroom','audience',loxada_link.identity(),'key_id',rkey.key_id,'operation','anime.authority.grant','nonce',gen_random_uuid(),'created',now_s,'expires',now_s+90,'payload',p)::text;
+ mac:=loxada_link.mac(loxada_link.secret(rkey.secret_id),'request',raw);
+ execute 'set local role anon';
+ response:=public.loxada_exchange_v1(raw,mac);
+ if (response->>'raw')::jsonb#>>'{result,status}'<>'accepted' then raise exception 'Alternate signed grant fixture rejected';end if;
+ execute 'reset role';
+ execute 'set local role authenticated';
+ alt_commitment:=public.anime_resolve_acquisition(alt_intent,true);
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ alt_delivery:=public.anime_begin_delivery(alt_commitment,1,gen_random_uuid());
+ alt_video:=public.anime_stage_asset(alt_delivery,gen_random_uuid(),'video','Master','video/mp4',100);
+ alt_thumb:=public.anime_stage_asset(alt_delivery,gen_random_uuid(),'thumbnail','Thumbnail','image/png',20);
+ execute 'reset role';
+ insert into storage.objects(bucket_id,name,metadata) values('anime-supply',alt_video->>'path','{"mimetype":"video/mp4","size":100}'::jsonb),('anime-supply',alt_thumb->>'path','{"mimetype":"image/png","size":20}'::jsonb);
+ execute 'set local role authenticated';
+ perform public.anime_submit_delivery(alt_delivery,gen_random_uuid(),meta);
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ perform public.anime_inspect_delivery(alt_delivery,gen_random_uuid(),'accepted','QA actual fixture scope');
+ alt_version:=public.anime_catalog_map(alt_delivery,w,1,'Season 1',1,'Episode 1','QA independently verified mapping',gen_random_uuid());
+ alt_right:=public.anime_catalog_right(v,alt_version,'QA independently verified alternate exact media scope',gen_random_uuid());
  perform public.anime_catalog_revoke(right_id,'QA documented revocation',gen_random_uuid());
+ execute 'reset role';
+ if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'released' then raise exception 'Alternative right did not preserve release';end if;
+ if (select count(*) from loxada_anime.catalog_episode where work_id=w)<>1 then raise exception 'Duplicate canonical episode';end if;
+ execute 'set local role authenticated';
+ perform public.anime_catalog_revoke(alt_right,'QA documented alternate revocation',gen_random_uuid());
+
  execute 'reset role';
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'blocked' then raise exception 'Revocation did not block';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
