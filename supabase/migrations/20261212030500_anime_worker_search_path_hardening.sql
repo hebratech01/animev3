@@ -1,0 +1,1 @@
+alter procedure loxada_link.run_peer_worker() set search_path to pg_catalog;
