@@ -1,0 +1,28 @@
+"use server";
+import {redirect} from "next/navigation";
+import {revalidatePath} from "next/cache";
+import {createClient} from "@/lib/supabase/server";
+import {getCurrentAccount} from "@/lib/auth/account";
+export type CatalogState={error?:string};
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function catalogAction(_prev:CatalogState,form:FormData):Promise<CatalogState>{
+ const a=await getCurrentAccount();if(!a||a.role!=="administrator")return {error:"Not authorized."};
+ const str=(k:string)=>String(form.get(k)??"").trim();
+ const key=str("key"),kind=str("kind"),version=str("version");
+ if(!uuid.test(key))return {error:"Invalid operation."};
+ const client=await createClient(true);
+ let error:{code?:string;message:string}|null;
+ if(kind==="work")({error}=await client.rpc("anime_catalog_work",{p_key:key,p_reference:str("reference"),p_title:str("title"),p_kind:str("work_kind")}));
+ else if(kind==="map"&&uuid.test(str("delivery"))&&uuid.test(str("work")))({error}=await client.rpc("anime_catalog_map",{p_delivery:str("delivery"),p_work:str("work"),p_season_order:str("season_order")?Number(str("season_order")):null,p_season_label:str("season_label"),p_episode_order:Number(str("episode_order")),p_episode_label:str("episode_label"),p_evidence:str("evidence"),p_key:key}));
+ else if(kind==="right"&&uuid.test(version)&&uuid.test(str("source"))&&str("attest")==="yes")({error}=await client.rpc("anime_catalog_right",{p_version:version,p_source_version:str("source"),p_evidence:str("evidence"),p_key:key}));
+ else if(kind==="revoke"&&uuid.test(str("right")))({error}=await client.rpc("anime_catalog_revoke",{p_right:str("right"),p_reason:str("reason"),p_key:key}));
+ else if(kind==="readiness"&&uuid.test(version)&&["yes","no"].includes(str("ready"))&& (str("ready")==="no"||str("attest")==="yes"))({error}=await client.rpc("anime_catalog_readiness",{p_version:version,p_ready:str("ready")==="yes",p_findings:str("findings"),p_key:key}));
+ else if((kind==="schedule"||kind==="withdraw")&&uuid.test(version)){
+  const start=kind==="withdraw"?null:str("start")==="now"?new Date().toISOString():str("start")+":00+08:00";
+  if(start!==null&&!Number.isFinite(Date.parse(start)))return {error:"Choose an actual release date and time."};
+  ({error}=await client.rpc("anime_catalog_release",{p_version:version,p_start:start,p_withdraw:kind==="withdraw",p_reason:str("reason"),p_key:key,p_expected:Number(str("expected"))}));
+ }else return {error:"Complete the required fields and confirmations."};
+ if(error)return {error:["22023","42501","40001","23505"].includes(error.code??"")?error.message:"Unable to confirm action. Reopen the catalog and retry."};
+ revalidatePath("/account/anime");revalidatePath("/account/browse");
+ redirect("/account/anime");
+}
