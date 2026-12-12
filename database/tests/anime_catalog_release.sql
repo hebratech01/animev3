@@ -142,6 +142,7 @@ begin
  if public.anime_catalog_right(v,v,'QA reviewed streaming and exact asset scope',right_key)<>right_id then raise exception 'Right replay differs';end if;
  begin perform public.anime_catalog_release(v,clock_timestamp(),false,'QA premature',gen_random_uuid(),0);raise exception 'Unready release' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  perform public.anime_catalog_readiness(v,true,'QA inspected fixture',gen_random_uuid());
+ perform public.anime_discovery_approve(v,right_id,array['Adventure'],array['Japanese'],array['English'],'ongoing',(thumb->>'id')::uuid,null,true,'QA explicit metadata and thumbnail permission',gen_random_uuid(),0);
  begin perform public.anime_catalog_release(v,'2099-01-01T00:00:00+08:00',false,'QA expired rights',gen_random_uuid(),0);raise exception 'Expired schedule allowed' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  start_at:=clock_timestamp()+interval '1 hour';
  release_id:=public.anime_catalog_release(v,start_at,false,'QA schedule',release_key,0);
