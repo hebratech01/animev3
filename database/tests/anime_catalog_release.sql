@@ -150,9 +150,14 @@ begin
  if loxada_anime.catalog_release_state(ep,'2099-01-01T00:00:00+08:00')<>'blocked' then raise exception 'Rights expiry not enforced';end if;
  execute 'set local role authenticated';
  begin perform public.anime_catalog_release(v,clock_timestamp(),false,'QA stale',gen_random_uuid(),0);raise exception 'Stale release allowed' using errcode='ZX001';exception when serialization_failure then null;end;
- perform public.anime_catalog_release(v,statement_timestamp(),false,'QA immediate',gen_random_uuid(),release_no);
+ release_key:=gen_random_uuid();
+ release_id:=public.anime_catalog_release(v,null,false,'QA immediate',release_key,release_no);
+ if public.anime_catalog_release(v,null,false,'QA immediate',release_key,release_no)<>release_id then raise exception 'Immediate replay differs';end if;
  execute 'reset role';
  select max(revision) into release_no from loxada_anime.catalog_release where episode_id=ep;
+ if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'released' then raise exception 'Immediate release not effective';end if;
+ -- Simulate a later read in this same rollback-only DO statement (statement_timestamp stays fixed).
+ update loxada_anime.catalog_release set starts_at=statement_timestamp() where id=release_id;
  execute 'set local role authenticated';
  begin perform public.anime_catalog_release(v,clock_timestamp()+interval '1 hour',false,'QA delayed replacement',gen_random_uuid(),release_no);raise exception 'Future replacement interrupted current release' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
