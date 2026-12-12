@@ -146,6 +146,7 @@ begin
  if (select sum(amount_minor) from loxada_anime.supplier_obligation where commitment_id=c)<>12345 then raise exception 'Earned payable lost';end if;
  -- Local rollback-only authority fixture: this is not actual HQ approval.
  update loxada_link.peer_key set capabilities=capabilities||array['anime.termination.request'] where peer='hq-v3-classroom' and direction='send' and enabled;
+ update loxada_link.peer_key set capabilities=capabilities||array['anime.termination.decision'] where peer='hq-v3-classroom' and direction='receive' and enabled;
  execute 'set local role authenticated';
  perform public.anime_termination_request(term);
  execute 'reset role';
