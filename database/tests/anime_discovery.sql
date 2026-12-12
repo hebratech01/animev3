@@ -1,6 +1,6 @@
 begin;
 do $$
-declare clip jsonb; discovery_key uuid:=gen_random_uuid(); discovery_id uuid; result jsonb; correction uuid; metadata_key uuid:=gen_random_uuid(); display_key uuid:=gen_random_uuid(); alt_right uuid; alt_version uuid; alt_delivery uuid; alt_commitment uuid; alt_intent uuid; alt_video jsonb; alt_thumb jsonb; w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
+declare second_version uuid; second_right uuid; second_episode uuid; second_start timestamptz; clip jsonb; discovery_key uuid:=gen_random_uuid(); discovery_id uuid; result jsonb; correction uuid; metadata_key uuid:=gen_random_uuid(); display_key uuid:=gen_random_uuid(); alt_right uuid; alt_version uuid; alt_delivery uuid; alt_commitment uuid; alt_intent uuid; alt_video jsonb; alt_thumb jsonb; w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
 begin
  select auth_id into strict au from loxada_anime.account where role='administrator' and active;
  select id,auth_id into strict lic,lu from loxada_anime.account where role='licensor' and active;
@@ -186,6 +186,27 @@ begin
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
+ -- Second episode has a different genre/language pair and a genuine future schedule.
+ perform public.anime_inspect_delivery(d3,gen_random_uuid(),'accepted','QA corrected episode scope');
+ second_version:=public.anime_catalog_map(d3,w,1,'Season 1',2,'Episode 2','QA second episode mapping',gen_random_uuid());
+ second_right:=public.anime_catalog_right(second_version,second_version,'QA second episode distribution rights',gen_random_uuid());
+ perform public.anime_catalog_readiness(second_version,true,'QA second episode readiness',gen_random_uuid());
+ perform public.anime_discovery_approve(second_version,second_right,array['Drama'],array['English'],array[]::text[],'ongoing',null,null,true,'QA second episode metadata permission',gen_random_uuid(),0);
+ second_start:=clock_timestamp()+interval '2 hours';
+ perform public.anime_catalog_release(second_version,second_start,false,'QA second future schedule',gen_random_uuid(),0);
+ execute 'reset role';
+ select episode_id into strict second_episode from loxada_anime.catalog_version where id=second_version;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
+ result:=public.anime_discovery('',array['Drama'],array['Japanese'],array[]::text[],array[]::text[],array[]::text[],'title',1,w);
+ if result->>'total'<>'0' then raise exception 'Cross-episode false match';end if;
+ result:=public.anime_discovery('',array['Drama'],array['English'],array[]::text[],array[]::text[],array['coming_soon'],'title',1,w);
+ if result->>'total'<>'1' or result#>>'{episodes,0,episode_id}'<>second_episode::text or result#>>'{episodes,0,availability}'<>'coming_soon' or result#>>'{episodes,0,starts_at}' is null then raise exception 'Coming soon or exact episode filter failed';end if;
+ result:=public.anime_discovery('',array[]::text[],array[]::text[],array[]::text[],array[]::text[],array[]::text[],'title',1,w);
+ if result->>'total'<>'1' or jsonb_array_length(result->'episodes')<>2 then raise exception 'Title grouping duplicated';end if;
+ execute 'reset role';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
+ execute 'set local role authenticated';
  -- Second independent binding via signed rollback fixture; same verified canonical version.
  q2:=public.anime_open_inquiry(lic,gen_random_uuid(),'QA alternate license','QA exact scope');
  execute 'reset role';
@@ -231,10 +252,10 @@ begin
  perform public.anime_catalog_revoke(right_id,'QA documented revocation',gen_random_uuid());
  execute 'reset role';
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'released' then raise exception 'Alternative right did not preserve release';end if;
- if (select count(*) from loxada_anime.catalog_episode where work_id=w)<>1 then raise exception 'Duplicate canonical episode';end if;
+ if (select count(*) from loxada_anime.catalog_episode where work_id=w)<>2 then raise exception 'Duplicate canonical episode';end if;
  if (select metadata->>'episode_title' from loxada_anime.catalog_version where id=v)<>'QA episode' then raise exception 'Original accepted metadata overwritten';end if;
  execute 'set local role authenticated';
- if jsonb_array_length(public.anime_catalog_admin()->'episodes')<>1 then raise exception 'Admin catalog projection missing';end if;
+ if jsonb_array_length(public.anime_catalog_admin()->'episodes')<>2 then raise exception 'Admin catalog projection missing';end if;
  perform public.anime_catalog_readiness(v,false,'QA media quarantined',gen_random_uuid());
  execute 'reset role';
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'blocked' then raise exception 'Quarantined media remained released';end if;
