@@ -13,11 +13,13 @@ begin
  execute 'set local role authenticated';
  q:=public.anime_open_inquiry(lic,gen_random_uuid(),'QA acquisition','QA scope');
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_negotiate(q,gen_random_uuid(),0,'offer',t);
  begin perform public.anime_review_rights(q,1,1,gen_random_uuid(),'verified','QA','QA');raise exception 'Supplier review permitted' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform public.anime_negotiate(q,gen_random_uuid(),1,'agree','{}');
@@ -31,6 +33,7 @@ begin
  begin perform public.anime_negotiate(q,gen_random_uuid(),2,'offer',t);raise exception 'Prepared scope could change' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  -- Simulate a peer that is reachable but has not authorized the business capability.
  execute 'reset role';
+ execute 'set local role postgres';
  update loxada_link.peer_key set capabilities=array['ping'] where peer='hq-v3-classroom' and direction in ('send','receive');
  execute 'set local role authenticated';
  begin perform public.anime_send_acquisition(i);raise exception 'Unavailable authority connection accepted' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
@@ -39,12 +42,14 @@ begin
  if public.anime_cancel_acquisition(i)<>'never_bound' then raise exception 'Local cancel failed';end if;
  i2:=public.anime_prepare_acquisition(q,1,gen_random_uuid());
  execute 'reset role';
+ execute 'set local role postgres';
  -- Rollback-only peer capability fixture. No live HQ request or budget approval claimed.
  update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal','anime.authority.cancel'] where peer='hq-v3-classroom' and direction='send';
  update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant','anime.authority.no_grant'] where peer='hq-v3-classroom' and direction='receive';
  execute 'set local role authenticated';
  perform public.anime_send_acquisition(i2);
  execute 'reset role';
+ execute 'set local role postgres';
  select evidence_hash into strict eh from loxada_anime.acquisition_intent where id=i2;
 
  if (select payload#>'{payment_schedule,advance_by_line}' from loxada_link.job where operation='anime.authority.intent' and effect_key=i2::text) is distinct from '["3000","0"]'::jsonb then raise exception 'Advance wire is not exact strings';end if;
@@ -53,11 +58,13 @@ begin
  if public.anime_cancel_acquisition(i2)<>'cancel_requested' then raise exception 'Cancellation replay failed';end if;
  begin perform public.anime_prepare_acquisition(q,1,gen_random_uuid());raise exception 'Unreconciled intent replaced' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  if (select count(*) from loxada_link.job where operation='anime.authority.cancel' and effect_key=i2::text)<>1 then raise exception 'Cancel outbox duplicate or missing';end if;
  p:=jsonb_build_object('intent_id',i2,'decision_id',gen_random_uuid(),'evidence_hash',eh,'reason','cancelled');
  execute 'set local role authenticated';
  begin perform loxada_anime.receive_acquisition_no_grant(p);raise exception 'Private receipt exposed' using errcode='ZX001';exception when insufficient_privilege then null;end;
  execute 'reset role';
+ execute 'set local role postgres';
  begin perform loxada_anime.receive_acquisition_no_grant(jsonb_set(p,'{evidence_hash}',to_jsonb(repeat('b',64))));raise exception 'Mismatch accepted' using errcode='ZX001';exception when raise_exception then null;end;
  response:=loxada_anime.receive_acquisition_no_grant(p);
  if loxada_anime.receive_acquisition_no_grant(p) is distinct from response then raise exception 'Receipt replay mismatch';end if;
@@ -66,6 +73,7 @@ begin
  i:=public.anime_prepare_acquisition(q,1,gen_random_uuid());
  if i=i2 then raise exception 'Cancelled intent reused';end if;
  execute 'reset role';
+ execute 'set local role postgres';
 end $$;
 select 'Anime no-grant regression passed' result;
 rollback;
