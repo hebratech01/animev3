@@ -304,6 +304,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',lu,'session_id',sl,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  t:=jsonb_set(t,'{lines}',jsonb_build_array(t#>'{lines,0}'));
+ t:=jsonb_set(t,'{payment_schedule,advance_by_line}',(select jsonb_agg(0 order by n) from jsonb_array_elements(t->'lines') with ordinality x(l,n)));
  perform public.anime_negotiate(q2,gen_random_uuid(),0,'offer',t);
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
