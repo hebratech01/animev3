@@ -36,8 +36,8 @@ begin
  i2:=public.anime_prepare_acquisition(q,1,gen_random_uuid());
  execute 'reset role';
  -- Rollback-only peer capability fixture. No live HQ request or budget approval claimed.
- update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal'] where peer='hq-v3-classroom' and direction='send';
- update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant'] where peer='hq-v3-classroom' and direction='receive';
+ update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal','anime.authority.cancel'] where peer='hq-v3-classroom' and direction='send';
+ update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant','anime.authority.no_grant'] where peer='hq-v3-classroom' and direction='receive';
  execute 'set local role authenticated';
  perform public.anime_send_acquisition(i2);
  execute 'reset role';
