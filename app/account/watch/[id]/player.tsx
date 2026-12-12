@@ -17,7 +17,7 @@ export default function Player({initial}:{initial:Playback}){
     video.current?.pause();setManifest({state:data.state??"unavailable"});latest.current={state:data.state??"unavailable"};setNotice(playbackMessages[data.state]??"Playback authorization could not be confirmed.");return;
    }
    if(data.version_id!==latest.current.version_id){position.current=0;playing.current=false;reload=true;}
-   if(reload){position.current=video.current?.currentTime??position.current;playing.current=video.current?!video.current.paused:playing.current;}
+   else if(reload&&video.current){const current=video.current.currentTime;if(Number.isFinite(current)&&current>0)position.current=current;playing.current=!video.current.paused||playing.current;}
    latest.current=data;setManifest(data);setNotice("");if(reload)setAttempt(x=>x+1);
   }catch{if(n!==generation.current)return;video.current?.pause();latest.current={state:"unavailable"};setManifest({state:"unavailable"});setNotice("Connection interrupted. Retry to verify access.");}
   finally{if(n===generation.current)setChecking(false);}
