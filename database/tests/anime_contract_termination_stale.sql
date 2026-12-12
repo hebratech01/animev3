@@ -122,7 +122,7 @@ begin
  execute 'reset role';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
- begin perform public.anime_termination_request(term);raise exception 'Unconfigured HQ capability accepted' using errcode='ZX001';exception when raise_exception then null;end;
+ begin perform public.anime_termination_request(term);raise exception 'Unconfigured HQ capability accepted' using errcode='ZX001';exception when object_not_in_prerequisite_state then null;end;
  execute 'reset role';
  if (select state from loxada_anime.contract_termination where id=term)<>'agreed' then raise exception 'Agreement incorrectly terminated';end if;
  if (select release_minor from loxada_anime.contract_termination where id=term)<>12345 or (select surviving_minor from loxada_anime.contract_termination where id=term)<>12345 then raise exception 'Exact termination amount mismatch';end if;
