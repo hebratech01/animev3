@@ -7,6 +7,7 @@ begin
  select auth_id into strict su from loxada_anime.account where role='subscriber' and active;
  insert into auth.sessions(id,user_id,created_at) values(sa,au,clock_timestamp()),(sl,lu,clock_timestamp()),(ss,su,clock_timestamp());
  t:=jsonb_build_object('currency','PHP','method','fixed_fee','valid_until',to_char((clock_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z','payment_terms','QA acceptance only','lines',jsonb_build_array(jsonb_build_object('work','QA title','season','1','episode','1','version','QA version','rights_holder','QA holder','rights_evidence','QA reference','territory','PH','rights_from','2027-01-01','rights_until','2099-01-01','distribution','QA subscription streaming','preview','None','restrictions','QA scope','deliverables','Finished video','audio','Japanese','subtitles','English','delivery_due','2027-01-01','amount_minor',12345)));
+ t:=t||jsonb_build_object('payment_schedule',jsonb_build_object('trigger','each_accepted','advance_by_line',(select jsonb_agg(0 order by n) from jsonb_array_elements(t->'lines') with ordinality x(l,n))));
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  q:=public.anime_open_inquiry(lic,gen_random_uuid(),'QA acquisition','QA scope');
@@ -33,8 +34,8 @@ begin
  i2:=public.anime_prepare_acquisition(q,1,gen_random_uuid());
  execute 'reset role';
  -- Rollback-only peer capability fixture. No live HQ request or budget approval claimed.
- update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal'] where peer='hq-v3-classroom' and direction='send';
- update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant'] where peer='hq-v3-classroom' and direction='receive';
+ update loxada_link.peer_key set capabilities=array['ping','anime.authority.intent','anime.authority.terminal','anime.authority.cancel'] where peer='hq-v3-classroom' and direction='send';
+ update loxada_link.peer_key set capabilities=array['ping','anime.authority.grant','anime.authority.no_grant'] where peer='hq-v3-classroom' and direction='receive';
  execute 'set local role authenticated';
  perform public.anime_send_acquisition(i2);
  execute 'reset role';
