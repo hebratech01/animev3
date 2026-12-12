@@ -1,6 +1,6 @@
 begin;
 do $$
-declare alt_right uuid; alt_version uuid; alt_delivery uuid; alt_commitment uuid; alt_intent uuid; alt_video jsonb; alt_thumb jsonb; w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
+declare correction uuid; metadata_key uuid:=gen_random_uuid(); display_key uuid:=gen_random_uuid(); alt_right uuid; alt_version uuid; alt_delivery uuid; alt_commitment uuid; alt_intent uuid; alt_video jsonb; alt_thumb jsonb; w uuid; v uuid; ep uuid; right_id uuid; release_id uuid; release_no bigint; start_at timestamptz; pk uuid:=gen_random_uuid(); map_key uuid:=gen_random_uuid(); right_key uuid:=gen_random_uuid(); release_key uuid:=gen_random_uuid(); d uuid; d2 uuid; d3 uuid; video jsonb; thumb jsonb; v2 jsonb; t2 jsonb; meta jsonb:='{"episode_title":"QA episode","synopsis":"QA metadata","track_manifest":"QA Japanese embedded audio; English subtitles","delivery_notes":"QA delivery"}'::jsonb; stage_key uuid:=gen_random_uuid();submit_key uuid:=gen_random_uuid();inspect_key uuid:=gen_random_uuid();inspect_id uuid; au uuid; lu uuid; su uuid; lic uuid; sa uuid:=gen_random_uuid(); sl uuid:=gen_random_uuid(); ss uuid:=gen_random_uuid(); q uuid; q2 uuid; i uuid; i2 uuid; k uuid:=gen_random_uuid(); c uuid; t jsonb; p jsonb; raw text; response jsonb; rkey loxada_link.peer_key%rowtype; now_s bigint; mac text; eh text; hold uuid:=gen_random_uuid();
 begin
  select auth_id into strict au from loxada_anime.account where role='administrator' and active;
  select id,auth_id into strict lic,lu from loxada_anime.account where role='licensor' and active;
@@ -133,6 +133,10 @@ begin
  begin perform public.anime_catalog_map(d2,w,1,'Season 1',2,'Episode 2','QA evidence',gen_random_uuid());raise exception 'Rejected delivery cataloged' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  v:=public.anime_catalog_map(d,w,1,'Season 1',1,'Episode 1','QA verified mapping',map_key);
  if public.anime_catalog_map(d,w,1,'Season 1',1,'Episode 1','QA verified mapping',map_key)<>v then raise exception 'Mapping replay differs';end if;
+ correction:=public.anime_catalog_correct_work(w,'QA corrected work',array['QA alias'],'QA verified creator','QA actual reference',metadata_key,0);
+ if public.anime_catalog_correct_work(w,'QA corrected work',array['QA alias'],'QA verified creator','QA actual reference',metadata_key,0)<>correction then raise exception 'Metadata replay differs';end if;
+ begin perform public.anime_catalog_correct_work(w,'QA stale work',array[]::text[],'QA creator','QA source',gen_random_uuid(),0);raise exception 'Stale metadata allowed' using errcode='ZX001';exception when serialization_failure then null;end;
+ perform public.anime_catalog_correct_display(v,'QA corrected episode','QA corrected synopsis','QA verified display correction',display_key,0);
  begin perform public.anime_catalog_release(v,clock_timestamp(),false,'QA premature',gen_random_uuid(),0);raise exception 'Premature release' using errcode='ZX001';exception when invalid_parameter_value then null;end;
  right_id:=public.anime_catalog_right(v,v,'QA reviewed streaming and exact asset scope',right_key);
  if public.anime_catalog_right(v,v,'QA reviewed streaming and exact asset scope',right_key)<>right_id then raise exception 'Right replay differs';end if;
@@ -164,6 +168,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',su,'session_id',ss,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  if jsonb_array_length(public.anime_released_catalog())<>1 then raise exception 'Released metadata missing';end if;
+ if public.anime_released_catalog()#>>'{0,title}'<>'QA corrected work' or public.anime_released_catalog()#>>'{0,episode_title}'<>'QA corrected episode' then raise exception 'Corrected display not effective';end if;
  if public.anime_released_catalog()->0 ? 'path' or public.anime_released_catalog()->0 ? 'rights' then raise exception 'Private data leaked';end if;
  begin perform public.anime_catalog_admin();raise exception 'Subscriber admin read' using errcode='ZX001';exception when insufficient_privilege then null;end;
  begin perform 1 from loxada_anime.catalog_version;raise exception 'Direct catalog access' using errcode='ZX001';exception when insufficient_privilege then null;end;
@@ -216,6 +221,7 @@ begin
  execute 'reset role';
  if loxada_anime.catalog_release_state(ep,clock_timestamp())<>'released' then raise exception 'Alternative right did not preserve release';end if;
  if (select count(*) from loxada_anime.catalog_episode where work_id=w)<>1 then raise exception 'Duplicate canonical episode';end if;
+ if (select metadata->>'episode_title' from loxada_anime.catalog_version where id=v)<>'QA episode' then raise exception 'Original accepted metadata overwritten';end if;
  execute 'set local role authenticated';
  perform public.anime_catalog_revoke(alt_right,'QA documented alternate revocation',gen_random_uuid());
 
