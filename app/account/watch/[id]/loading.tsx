@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="anime-browse space-y-4" aria-label="Loading playback" aria-busy="true"><div className="skeleton h-5 w-28"/><div className="skeleton h-7 w-1/2"/><div className="skeleton h-4 w-1/3"/><div className="skeleton aspect-video w-full rounded-lg"/></main>;}
